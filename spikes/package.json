@@ -1,0 +1,14 @@
+{
+  "name": "merlin-spikes",
+  "private": true,
+  "description": "Pruebas desechables de la Fase 0",
+  "scripts": {
+    "stealth": "electron stealth/main.js",
+    "audio": "electron audio/main.js"
+  },
+  "devDependencies": {
+    "@fugood/whisper.node": "^1.2.0-rc.3",
+    "@huggingface/transformers": "^4.3.2",
+    "electron": "45.6.1"
+  }
+}

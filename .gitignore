@@ -1,0 +1,10 @@
+node_modules/
+out/
+dist/
+*.log
+spikes/**/captures/
+spikes/stt/models/
+spikes/stt/audios/
+spikes/audio/captures/
+spikes/stt/bin/
+spikes/stt/resultados/

@@ -1,0 +1,53 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Merlin: grabar frases</title>
+<style>
+ body{font:18px system-ui,sans-serif;background:#111;color:#eee;margin:32px}
+ #paso{color:#aaa} #frase{font-size:30px;margin:24px 0;line-height:1.35} #estado{font-size:22px}
+ .rec{color:#ff5252} .prep{color:#ffc107}
+ #barra{height:12px;background:#333;border-radius:6px;overflow:hidden;margin-top:18px} #barra div{height:100%;width:0;background:#4caf50}
+</style></head><body>
+<div id="paso"></div><div id="frase"></div><div id="estado"></div><div id="barra"><div id="nivel"></div></div>
+<script>
+const { ipcRenderer } = require('electron'); const fs = require('fs'); const path = require('path');
+const outDir = new URLSearchParams(location.search).get('out');
+const frases = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'frases.json'), 'utf8'));
+const RATE = 16000; const wait = (ms) => new Promise(r => setTimeout(r, ms)); const $ = (id) => document.getElementById(id);
+function wav(file, data) {
+  const buf = Buffer.alloc(44 + data.length * 2);
+  buf.write('RIFF',0); buf.writeUInt32LE(36+data.length*2,4); buf.write('WAVE',8); buf.write('fmt ',12);
+  buf.writeUInt32LE(16,16); buf.writeUInt16LE(1,20); buf.writeUInt16LE(1,22); buf.writeUInt32LE(RATE,24);
+  buf.writeUInt32LE(RATE*2,28); buf.writeUInt16LE(2,32); buf.writeUInt16LE(16,34); buf.write('data',36); buf.writeUInt32LE(data.length*2,40);
+  for (let i=0;i<data.length;i++) buf.writeInt16LE(Math.max(-1,Math.min(1,data[i]))*32767|0, 44+i*2);
+  fs.writeFileSync(path.join(outDir, file), buf);
+}
+(async () => {
+  const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1 } });
+  const ctx = new AudioContext({ sampleRate: RATE });
+  const src = ctx.createMediaStreamSource(mic);
+  const proc = ctx.createScriptProcessor(1024, 1, 1);
+  let grabando = null;
+  proc.onaudioprocess = (e) => {
+    const d = e.inputBuffer.getChannelData(0); let s = 0; for (const x of d) s += x*x;
+    $('nivel').style.width = Math.min(100, Math.max(0, (10*Math.log10(s/d.length+1e-12)+60)*100/60)) + '%';
+    if (grabando) grabando.push(new Float32Array(d));
+  };
+  src.connect(proc); proc.connect(ctx.destination);
+  for (let i = 0; i < frases.length; i++) {
+    $('paso').textContent = `Frase ${i+1} de ${frases.length}`; $('frase').textContent = frases[i];
+    $('estado').className = 'prep'; $('estado').textContent = 'Léela para ti… (2 s)'; await wait(2000);
+    $('estado').className = 'rec'; $('estado').textContent = '● GRABANDO: léela en voz alta, a tu ritmo normal';
+    grabando = []; await wait(7000);
+    const parts = grabando; grabando = null;
+    const out = new Float32Array(parts.reduce((a,b)=>a+b.length,0)); let o=0; for (const p of parts){out.set(p,o);o+=p.length;}
+    wav(`frase${String(i+1).padStart(2,'0')}.wav`, out);
+  }
+  // Tramo libre: habla con pausas, como en una reunión, para probar la detección de frases.
+  $('paso').textContent = 'Último paso: 30 s libres';
+  $('frase').textContent = 'Cuenta qué hiciste hoy, como en una reunión: con pausas, frases cortas y largas, y algún silencio de 2 o 3 segundos.';
+  $('estado').className = 'prep'; $('estado').textContent = 'Prepárate… (3 s)'; await wait(3000);
+  $('estado').className = 'rec'; $('estado').textContent = '● GRABANDO 30 s';
+  grabando = []; await wait(30000);
+  { const parts = grabando; grabando = null; const out = new Float32Array(parts.reduce((a,b)=>a+b.length,0)); let o=0; for (const p of parts){out.set(p,o);o+=p.length;} wav('libre.wav', out); }
+  $('paso').textContent = ''; $('frase').textContent = 'Listo, gracias.'; $('estado').textContent = '';
+  mic.getTracks().forEach(t => t.stop()); await wait(1200); ipcRenderer.send('done');
+})().catch(e => { $('estado').textContent = String(e); });
+</script></body></html>

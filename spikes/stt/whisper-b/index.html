@@ -1,0 +1,65 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Merlin: Whisper B</title>
+<style>body{font:14px system-ui,sans-serif;background:#111;color:#eee;margin:20px}pre{white-space:pre-wrap;color:#bbb}</style></head>
+<body><h2>Candidato B: Whisper con WebGPU</h2><pre id="log"></pre>
+<script type="module">
+import { pipeline, env } from '../../node_modules/@huggingface/transformers/dist/transformers.min.js';
+const log = (s) => { document.getElementById('log').textContent += s + '\n'; window.merlin.log(s); };
+env.backends.onnx.wasm.wasmPaths = new URL('../../node_modules/onnxruntime-web/dist/', location.href).href;
+
+const UNIDADES = { cero:0, uno:1, dos:2, tres:3, cuatro:4, cinco:5, seis:6, siete:7, ocho:8, nueve:9, diez:10,
+  once:11, doce:12, trece:13, catorce:14, quince:15, veinte:20, treinta:30, cuarenta:40, cincuenta:50 };
+const norm = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ')
+  .split(/\s+/).filter(Boolean).map((w) => (w in UNIDADES ? String(UNIDADES[w]) : w));
+function wer(ref, hyp) {
+  const r = norm(ref), h = norm(hyp);
+  const d = Array.from({ length: r.length + 1 }, (_, i) => [i, ...Array(h.length).fill(0)]);
+  for (let j = 1; j <= h.length; j++) d[0][j] = j;
+  for (let i = 1; i <= r.length; i++) for (let j = 1; j <= h.length; j++)
+    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (r[i-1] === h[j-1] ? 0 : 1));
+  return d[r.length][h.length] / r.length;
+}
+const r2 = (x) => Math.round(x * 100) / 100;
+const mediana = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+
+(async () => {
+  const out = { candidato: 'B transformers.js WebGPU' };
+  try {
+    const { model, clips, libreClips } = await window.merlin.datos();
+    out.modelo = model;
+    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+    out.adaptador = adapter ? (adapter.info?.description || adapter.info?.vendor || 'sí') : 'SIN WEBGPU';
+    log('Adaptador WebGPU: ' + out.adaptador);
+    let t = performance.now();
+    let ultimo = '';
+    const asr = await pipeline('automatic-speech-recognition', model, {
+      device: 'webgpu', dtype: { encoder_model: 'fp16', decoder_model_merged: 'q4' },
+      progress_callback: (p) => { if (p.status === 'progress' && p.file) { const s = `${p.file} ${Math.round(p.progress)}%`; if (s.split('%')[0].slice(-1) === '0' && s !== ultimo) { ultimo = s; log('descarga ' + s); } } },
+    });
+    out.cargaMs = Math.round(performance.now() - t);
+    log('Modelo cargado en ' + out.cargaMs + ' ms');
+    const opts = { language: 'spanish', task: 'transcribe' };
+    const transcribir = async (audio) => {
+      const t0 = performance.now();
+      const r = await asr(new Float32Array(audio), opts);
+      return { texto: r.text.trim(), ms: Math.round(performance.now() - t0) };
+    };
+    out.calentamientoMs = (await transcribir(clips[0].audio)).ms;
+    out.frases = [];
+    for (const c of clips) {
+      const r = await transcribir(c.audio);
+      const f = { n: c.n, segundosVoz: r2(c.audio.length / 16000), ms: r.ms, wer: r2(wer(c.ref, r.texto)), texto: r.texto };
+      out.frases.push(f); log(`${f.n}: ${f.ms} ms, WER ${f.wer}: ${f.texto}`);
+    }
+    out.medianaMs = mediana(out.frases.map((f) => f.ms));
+    out.msPor5s = Math.round(mediana(out.frases.map((f) => f.ms * 5 / f.segundosVoz)));
+    out.werMedio = r2(out.frases.reduce((a, f) => a + f.wer, 0) / out.frases.length);
+    out.libre = { frases: [] };
+    for (const c of libreClips) {
+      const r = await transcribir(c.audio);
+      out.libre.frases.push({ desde: r2(c.desde), hasta: r2(c.hasta), ms: r.ms, texto: r.texto });
+    }
+    out.ok = true;
+  } catch (e) { out.ok = false; out.error = String(e && e.stack || e); log(out.error); }
+  window.merlin.resultado(out);
+})();
+</script></body></html>

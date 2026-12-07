@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Merlin: prueba de audio</title>
+<style>
+  body { font: 15px system-ui, sans-serif; background: #111; color: #eee; margin: 24px; }
+  #estado { font-size: 22px; margin-bottom: 16px; }
+  .fila { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  .fila span { width: 170px; }
+  .barra { flex: 1; height: 14px; background: #333; border-radius: 7px; overflow: hidden; }
+  .barra div { height: 100%; width: 0; background: #4caf50; }
+  pre { color: #aaa; font-size: 12px; white-space: pre-wrap; }
+</style></head>
+<body>
+  <div id="estado">Preparando…</div>
+  <div class="fila"><span>Ellos (audio del PC)</span><div class="barra"><div id="m0"></div></div></div>
+  <div class="fila"><span>Yo (micrófono)</span><div class="barra"><div id="m1"></div></div></div>
+  <div class="fila"><span>Yo tras la compuerta</span><div class="barra"><div id="m2"></div></div></div>
+  <pre id="log"></pre>
+  <script src="renderer.js"></script>
+</body></html>
