@@ -1,0 +1,212 @@
+:root {
+  color-scheme: dark;
+  --mint: #b8f5d0;
+  --me: #9db8ff;
+  --mute: #9aa1a6;
+  --warn: #ffcf6e;
+}
+html,
+body {
+  margin: 0;
+  background: transparent;
+  font: 13px/1.45 Inter, 'Segoe UI', system-ui, sans-serif;
+  color: #eef0ee;
+  overflow: hidden;
+  user-select: none;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 8px 10px;
+}
+.bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(18, 20, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  padding: 6px 8px 6px 12px;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  -webkit-app-region: drag;
+}
+.bar button {
+  -webkit-app-region: no-drag;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mint);
+  animation: pulse 1.8s infinite;
+}
+.dot.off {
+  background: #8d9499;
+  animation: none;
+}
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgba(184, 245, 208, 0.6); }
+  70% { box-shadow: 0 0 0 7px rgba(184, 245, 208, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(184, 245, 208, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot { animation: none; }
+}
+.t {
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+.key {
+  font: inherit;
+  color: #d7dbd8;
+  background: rgba(255, 255, 255, 0.08);
+  border: 0;
+  border-radius: 999px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.key:hover,
+.key:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  outline: none;
+}
+.key kbd {
+  font: 600 11px Inter, 'Segoe UI', sans-serif;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin-right: 5px;
+}
+.ov {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(18, 20, 22, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+}
+.hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-weight: 600;
+}
+.hd em {
+  font-style: normal;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(184, 245, 208, 0.14);
+  color: var(--mint);
+}
+.hd em.g {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--mute);
+}
+.bd {
+  padding: 10px 14px;
+}
+.lines {
+  max-height: 300px;
+  overflow-y: auto;
+  user-select: text;
+}
+.ln {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+.ln b {
+  font-size: 12px;
+  color: var(--mint);
+}
+.ln b.me {
+  color: var(--me);
+}
+.pv {
+  color: #8d9499;
+}
+.muted {
+  color: var(--mute);
+  margin: 0;
+}
+.muted b {
+  color: #eef0ee;
+}
+.ft {
+  padding: 6px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #8d9499;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.warn {
+  padding: 8px 14px;
+  background: rgba(255, 207, 110, 0.12);
+  color: var(--warn);
+  font-size: 12px;
+}
+.steps {
+  margin: 0 0 10px;
+  padding-left: 18px;
+}
+.steps li {
+  margin-bottom: 4px;
+}
+.steps a {
+  color: var(--mint);
+}
+.keyform {
+  display: flex;
+  gap: 8px;
+}
+.keyform input {
+  flex: 1;
+  font: inherit;
+  color: #eef0ee;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 7px 10px;
+  user-select: text;
+}
+.keyform input:focus {
+  outline: 2px solid var(--mint);
+  outline-offset: 0;
+}
+.keyform button {
+  font: 600 13px Inter, 'Segoe UI', sans-serif;
+  color: #0b0c0d;
+  background: var(--mint);
+  border: 0;
+  border-radius: 8px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+.keyform button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.err {
+  color: var(--warn);
+  margin: 8px 0 0;
+}
+.lines::-webkit-scrollbar {
+  width: 6px;
+}
+.lines::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+}
+.lines::-webkit-scrollbar-button {
+  display: none;
+}

@@ -8,3 +8,7 @@ spikes/stt/audios/
 spikes/audio/captures/
 spikes/stt/bin/
 spikes/stt/resultados/
+src/renderer/public/models/
+src/renderer/public/ort/
+test/fixtures/*.wav
+test/fixtures/resultado.json

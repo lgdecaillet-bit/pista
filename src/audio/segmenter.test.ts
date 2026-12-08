@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { Segmenter, SegmenterEvent } from './segmenter';
+
+const FRAME_MS = 32;
+const frame = (v = 0.1) => new Float32Array(512).fill(v);
+
+/** Feeds a pattern: [prob, durationMs][] and returns the events. */
+function run(pattern: [number, number][], opts = {}) {
+  const s = new Segmenter(opts);
+  const events: SegmenterEvent[] = [];
+  for (const [p, ms] of pattern)
+    for (let i = 0; i < Math.round(ms / FRAME_MS); i++) {
+      const e = s.push(frame(), p);
+      if (e) events.push(e);
+    }
+  const f = s.flush();
+  if (f) events.push(f);
+  return events;
+}
+const ends = (ev: SegmenterEvent[]) => ev.flatMap((e) => (e.type === 'end' ? [e.segment] : []));
+
+describe('Segmenter', () => {
+  it('keeps a mid-sentence pause inside one phrase', () => {
+    const ev = run([[0, 500], [0.9, 2000], [0.1, 600], [0.9, 1500], [0, 1500]]);
+    const s = ends(ev);
+    expect(s).toHaveLength(1);
+    expect(s[0].reason).toBe('silence');
+    expect(s[0].end - s[0].start).toBeGreaterThan(4);
+  });
+
+  it('splits two phrases separated by more than a second of silence', () => {
+    expect(ends(run([[0.9, 2000], [0, 1300], [0.9, 2000], [0, 1300]]))).toHaveLength(2);
+  });
+
+  it('includes ~300 ms before the first speech frame', () => {
+    const [s] = ends(run([[0, 1000], [0.9, 1000], [0, 1200]]));
+    expect(s.start).toBeCloseTo(1.0 - 0.32, 1);
+  });
+
+  it('drops short noises', () => {
+    const ev = run([[0, 500], [0.9, 200], [0, 1500]]);
+    expect(ends(ev)).toHaveLength(0);
+    expect(ev.map((e) => e.type)).toEqual(['start', 'discard']);
+  });
+
+  it('closes a long monologue at the first short pause after 15 s', () => {
+    const s = ends(run([[0.9, 16000], [0.1, 300], [0.9, 3000], [0, 1200]]));
+    expect(s[0].reason).toBe('soft-max');
+    expect(s).toHaveLength(2);
+  });
+
+  it('cuts at 25 s when there is no pause at all', () => {
+    const s = ends(run([[0.9, 30000], [0, 1200]]));
+    expect(s[0].reason).toBe('hard-max');
+    expect(s[0].end - s[0].start).toBeLessThanOrEqual(25.1);
+  });
+
+  it('trims trailing silence but keeps a short tail', () => {
+    const [s] = ends(run([[0.9, 2000], [0, 1200]]));
+    expect(s.end - s.start).toBeLessThan(2.7);
+  });
+});

@@ -1,0 +1,65 @@
+[
+  {
+    "quien": "yo",
+    "desde": 1,
+    "hasta": 8.04,
+    "frase": 1,
+    "texto": "Hola, gracias por recibirnos hoy, queríamos mostrarles cómo funciona la plataforma."
+  },
+  {
+    "quien": "ellos",
+    "desde": 8.64,
+    "hasta": 15.68,
+    "frase": 2,
+    "texto": "El presupuesto para este trimestre ronda los cincuenta millones de pesos."
+  },
+  {
+    "quien": "yo",
+    "desde": 16.28,
+    "hasta": 23.26,
+    "frase": 3,
+    "texto": "Necesitamos que el proyecto esté listo antes del quince de marzo."
+  },
+  {
+    "quien": "ellos",
+    "desde": 23.86,
+    "hasta": 30.83,
+    "frase": 4,
+    "texto": "¿Cuánto cuesta el paquete completo y qué incluye el soporte?"
+  },
+  {
+    "quien": "ellos",
+    "desde": 31.43,
+    "hasta": 38.41,
+    "frase": 5,
+    "texto": "Hoy trabajamos con otro proveedor, pero no estamos contentos con los tiempos de respuesta."
+  },
+  {
+    "quien": "yo",
+    "desde": 39.01,
+    "hasta": 45.98,
+    "frase": 6,
+    "texto": "Me parece bien, pero tengo que consultarlo con mi socio antes de firmar."
+  },
+  {
+    "quien": "ellos",
+    "desde": 46.58,
+    "hasta": 53.62,
+    "frase": 7,
+    "texto": "¿Pueden integrarlo con HubSpot y con WhatsApp Business?"
+  },
+  {
+    "quien": "yo",
+    "desde": 54.22,
+    "hasta": 61.26,
+    "frase": 8,
+    "texto": "Perfecto, les mando la propuesta por correo el jueves y agendamos otra reunión."
+  },
+  {
+    "quien": "ellos",
+    "desde": 61.86,
+    "hasta": 91.82,
+    "frase": "libre",
+    "texto": null
+  }
+]
