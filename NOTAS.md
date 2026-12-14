@@ -9,7 +9,7 @@ Lo que no entra en el núcleo (oír, transcribir, sugerir) queda escrito aquí p
 - **Leer la pantalla.** Capturar lo que se ve (una pregunta de código, un documento) y preguntar sobre eso.
 - **Separar a varias personas.** Hoy «Ellos» son todos los demás; con diarización se distingue a cada uno.
 - **Mandar el resumen al CRM de Plogy.** Compromisos y siguiente paso directo al contacto.
-- **Transcripción sin internet.** Descartada por ahora (7 dic 2026): Luciano no quiere modelos locales. En este equipo whisper.cpp con tarjeta gráfica lo bloquea Smart App Control; WebGPU dentro de Electron sí arrancaba (ver docs/fase0-resultados.md).
+- **Transcripción sin internet.** Descartada por ahora (7 dic 2026): Luciano no quiere modelos locales. En este equipo whisper.cpp con tarjeta gráfica lo bloquea Smart App Control; WebGPU dentro de Electron sí arrancaba.
 - **Versión para equipos.** Compartir contexto entre vendedores. Rompería «sin servidor», así que va aparte.
 
 ## Plataformas

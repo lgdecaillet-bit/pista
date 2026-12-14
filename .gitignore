@@ -13,3 +13,5 @@ src/renderer/public/ort/
 test/fixtures/*.wav
 test/fixtures/resultado.json
 test/sim/resultados/
+# Documentos internos, en un repo privado aparte
+interno/
