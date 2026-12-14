@@ -4,6 +4,8 @@ import { encodeWav } from './wav';
 
 const BASE = 'https://api.groq.com/openai/v1';
 export const GROQ_MODEL = 'whisper-large-v3-turbo';
+/** Answers without a key, to keep the connection open (src/brain/warm.ts, entry 54 of the bitácora). */
+export const GROQ_WARM_URL = `${BASE}/models`;
 
 export type GroqErrorKind = 'key' | 'limit' | 'network' | 'server';
 
