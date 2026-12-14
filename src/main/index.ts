@@ -12,6 +12,7 @@ import { anthropicBrain, checkAnthropicKey } from '../brain/anthropic';
 import { Feed } from '../brain/feed';
 import { BrainError, costUsd, type Brain } from '../brain/provider';
 import { Speculator, type Answer } from '../brain/speculator';
+import { Warmer } from '../brain/warm';
 import { Bets } from '../stt/bets';
 import { echoesOf, isEcho } from '../stt/dedupe';
 import { cleanTranscript } from '../stt/filters';
@@ -67,6 +68,12 @@ let ellosStoppedAt: number | null = null;
 /** Answers that reached the screen, for the summary of the test mode. */
 const answers: { id: number; question: string; text: string; visibleMs: number | null; settled: boolean }[] = [];
 
+/** Keeps the connection to the brain's provider open while the meeting is heard (entry 49 of the bitácora).
+ *  MERLIN_SIN_CONEXION_ABIERTA=1 turns it off, to measure the difference. */
+const warmer = new Warmer();
+const warmOff = process.env.MERLIN_SIN_CONEXION_ABIERTA === '1';
+const syncWarmer = () => warmer.keep(!warmOff && brain && !state.paused ? (brain.warmUrl ?? null) : null);
+
 const feed = new Feed({
   partial: (s, t) => speculator?.partial(s, t),
   final: (s, t) => speculator?.final(s, t),
@@ -115,6 +122,7 @@ function useBrainKey(k: string | null) {
     state.brain = 'needs-key';
   }
   feed.clear();
+  syncWarmer();
   pushState();
 }
 
@@ -252,7 +260,15 @@ async function finishTest() {
   const stats = speculator?.stats;
   const brainSummary =
     brain && stats ? { modelo: brain.model, llamadas: stats.calls, costoUsd: +costUsd(brain, stats.usage).toFixed(4), respuestas: answers } : null;
-  const summary = { lineas: lines.length, yo: lines.filter((l) => l.speaker === 'yo').length, ellos: lines.filter((l) => l.speaker === 'ellos').length, lines, cerebro: brainSummary };
+  warmer.stop();
+  const summary = {
+    lineas: lines.length,
+    yo: lines.filter((l) => l.speaker === 'yo').length,
+    ellos: lines.filter((l) => l.speaker === 'ellos').length,
+    lines,
+    cerebro: brainSummary,
+    conexionAbierta: warmOff ? 'apagada' : `${warmer.sent} pedidos vacíos`,
+  };
   const out = path.join(testDir!, 'resultado.json');
   fs.writeFileSync(out, JSON.stringify(summary, null, 2));
   const shown = answers.map((a) => a.visibleMs).filter((n): n is number => n !== null).sort((a, b) => a - b);
@@ -271,6 +287,7 @@ function setPaused(p: boolean) {
     speculator?.stop();
     ellosStoppedAt = null;
   }
+  syncWarmer();
   log(p ? 'en pausa' : 'escuchando');
   pushState();
 }
@@ -398,5 +415,8 @@ app.whenReady().then(() => {
   wireShortcuts();
 });
 
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => {
+  warmer.stop();
+  globalShortcut.unregisterAll();
+});
 app.on('window-all-closed', () => app.quit());

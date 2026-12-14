@@ -36,6 +36,7 @@ export function openAiCompatibleBrain(key: string, o: OpenAiCompatibleOptions): 
     id: o.id,
     model: o.model,
     price: o.price,
+    warmUrl: `${o.baseUrl}/models`,
     async stream(req: BrainRequest, onText: (delta: string) => void): Promise<Usage> {
       let r: Response;
       try {

@@ -19,6 +19,7 @@ export function anthropicBrain(key: string, model: string = CLAUDE_FAST): Brain 
     id: 'anthropic',
     model,
     price: PRICES[model] ?? PRICES[CLAUDE_FAST],
+    warmUrl: 'https://api.anthropic.com/v1/models',
     async stream(req: BrainRequest, onText: (delta: string) => void): Promise<Usage> {
       const usage: Usage = { input: 0, cachedInput: 0, cacheWrite: 0, output: 0 };
       try {

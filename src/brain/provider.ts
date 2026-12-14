@@ -41,6 +41,8 @@ export interface Brain {
   readonly model: string;
   /** USD per million tokens, to show the user what a meeting costs. */
   readonly price: { input: number; cachedInput: number; cacheWrite: number; output: number };
+  /** A URL on the provider's host that answers without a key, to keep the connection open (see warm.ts). */
+  readonly warmUrl?: string;
   /**
    * Streams the answer: calls onText with each piece as it arrives and resolves with what was spent.
    * When the signal aborts it rejects (any error); callers that aborted must ignore that rejection.
