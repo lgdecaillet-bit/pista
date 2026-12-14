@@ -4,6 +4,7 @@
 //   --exit-after-test      prints a summary and quits when the test audio ends
 //   --capturable           development only: lets screenshots see the overlay (for documentation)
 //   --bienvenida           opens the welcome again, even if it was already done
+//   --al-iniciar           Windows opened it at sign-in: starts hidden and paused (tray.ts)
 // Keys: the ones saved from the overlay; in development PISTA_KEY_GROQ and PISTA_KEY_ANTHROPIC also work
 // (scripts/con-claves.ps1 loads them for one command).
 import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, screen, session, shell } from 'electron';
@@ -24,11 +25,14 @@ import { Transcriber } from '../stt/transcriber';
 import type { EngineConfig, EngineEvent, KeyResult, Line, OverlayEvent, OverlayState, Speaker, WelcomePage, WelcomeState } from '../shared/ipc';
 import { readKey, saveKey } from './secrets';
 import { fadeIn, makeStealth, STEALTH_OPTIONS } from './stealth';
+import { createTray, refreshTray, STARTUP_ARG } from './tray';
 
 const arg = (k: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const testDir = arg('test-audio');
 const exitAfterTest = process.argv.includes('--exit-after-test');
 const capturable = process.argv.includes('--capturable') && !app.isPackaged;
+/** Opened by Windows at sign-in: nothing shows and nothing is heard until the user asks (entry 70). */
+let startHidden = process.argv.includes(STARTUP_ARG);
 const log = (...a: unknown[]) => console.log('[pista]', ...a);
 
 // The saved keys live in %APPDATA%\pista, pinned so that packaging the app under another product name never loses
@@ -68,7 +72,7 @@ const silenceOf = new Map<number, number>();
 const bets = new Bets();
 const state: OverlayState = {
   needsKey: true,
-  paused: false,
+  paused: startHidden,
   startedAt: Date.now(),
   speaking: { yo: false, ellos: false },
   problem: null,
@@ -259,6 +263,7 @@ function onEngine(e: EngineEvent) {
       state.engine = e.mode === 'test' ? 'Audio de prueba' : `${e.mic ?? 'micrófono'} + audio del computador`;
       state.startedAt = Date.now();
       log('motor listo:', state.engine);
+      if (state.paused) engine?.webContents.send('engine:command', 'pause');
       pushState();
       break;
     case 'speaking':
@@ -342,6 +347,7 @@ function setPaused(p: boolean) {
   syncWarmer();
   log(p ? 'en pausa' : 'escuchando');
   pushState();
+  refreshTray();
 }
 
 function toggleOverlay() {
@@ -379,6 +385,8 @@ function createOverlay() {
   });
   makeStealth(overlay);
   if (capturable) overlay.setContentProtection(false);
+  overlay.on('show', refreshTray);
+  overlay.on('hide', refreshTray);
   void load(overlay, 'overlay.html');
 }
 
@@ -393,7 +401,8 @@ function wireIpc() {
     pushState();
     lines.forEach((line) => toOverlay({ type: 'line', line }));
     toOverlay({ type: 'answer', answer });
-    if (overlay && !overlay.isVisible() && !welcome) void fadeIn(overlay);
+    if (startHidden) startHidden = false;
+    else if (overlay && !overlay.isVisible() && !welcome) void fadeIn(overlay);
   });
   ipcMain.handle('overlay:set-key', async (_e, k: string): Promise<KeyResult> => {
     const clean = String(k ?? '').trim();
@@ -525,6 +534,18 @@ app.whenReady().then(() => {
   createOverlay();
   createEngine();
   wireShortcuts();
+  createTray({
+    isShown: () => !!overlay?.isVisible(),
+    toggle: toggleOverlay,
+    isPaused: () => state.paused,
+    togglePause: () => setPaused(!state.paused),
+  });
+});
+
+// Opening Pista.exe while it already runs in the background brings the window back.
+app.on('second-instance', () => {
+  if (welcome) return welcome.focus();
+  if (overlay && !overlay.isVisible()) void fadeIn(overlay);
 });
 
 app.on('will-quit', () => {

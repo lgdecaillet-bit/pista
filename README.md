@@ -62,10 +62,13 @@ el texto, directo a Claude.
 - <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> pausa o sigue escuchando. En pausa no se envía nada.
 - Para mover la ventanita, arrastra su barra. La esfera abre los ajustes, donde también cambias tus claves.
 - El interruptor **Respuestas** prende o apaga las sugerencias. La transcripción sigue igual.
+- Pista queda abierta en segundo plano, con su ícono junto al reloj (si no lo ves, está bajo la flecha <kbd>^</kbd>). Un
+  clic muestra u oculta la ventanita. Con clic derecho la pausas, eliges si abre al iniciar Windows o la cierras. Cuando
+  abre con Windows, empieza oculta y en pausa.
 
 ## Desinstalar
 
-Borra la carpeta de Pista. Si también quieres borrar tus claves, borra la carpeta `%APPDATA%\pista`.
+Si marcaste «Abrir al iniciar Windows», desmárcalo primero en el ícono junto al reloj. Después borra la carpeta de Pista. Si también quieres borrar tus claves, borra la carpeta `%APPDATA%\pista`.
 
 ## Para desarrollar
 
