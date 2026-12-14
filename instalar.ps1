@@ -51,8 +51,23 @@ $atajo.Save()
 
 # Se abre a través del Explorador, como un doble clic, con el entorno normal del usuario.
 Start-Process explorer.exe -ArgumentList "`"$exe`""
+# Si Windows la bloquea, el Explorador no da error: se revisa si Pista quedó corriendo.
+$abierta = $false
+foreach ($i in 1..10) {
+  Start-Sleep -Seconds 1
+  if (Get-Process Pista -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) { $abierta = $true; break }
+}
 Write-Host ''
-Write-Host '  Listo: Pista quedó instalada y abierta. La encuentras en el menú Inicio.'
-Write-Host '  Si Windows dice que Smart App Control la bloqueó, lee la sección «Instalar» del README.'
+if ($abierta) {
+  Write-Host '  Listo: Pista quedó instalada y abierta. La encuentras en el menú Inicio.'
+} else {
+  Write-Host '  Pista quedó instalada, pero Windows no la dejó abrir.'
+  Write-Host '  Si viste el aviso de Smart App Control: Pista todavía no está firmada y Windows bloquea los'
+  Write-Host '  programas nuevos sin firma. A veces la deja pasar al rato: ábrela más tarde desde el menú Inicio.'
+  Write-Host "  Más detalles en https://github.com/$repo#instalar"
+}
+Write-Host ''
+Write-Host '  Pista manda el audio de tus reuniones a Groq y el texto a Claude, con tus propias claves. No pasa'
+Write-Host "  por ningún servidor de Plogy. Política de privacidad: https://github.com/$repo/blob/main/PRIVACIDAD.md"
 Write-Host ''
 }
