@@ -60,7 +60,7 @@ el texto, directo a Claude.
 
 - <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>H</kbd> muestra u oculta la ventanita.
 - <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> pausa o sigue escuchando. En pausa no se envía nada.
-- Para mover la ventanita, arrastra su barra. La esfera abre los ajustes.
+- Para mover la ventanita, arrastra su barra. La esfera abre los ajustes, donde también cambias tus claves.
 - El interruptor **Respuestas** prende o apaga las sugerencias. La transcripción sigue igual.
 
 ## Desinstalar

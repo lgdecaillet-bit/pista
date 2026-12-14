@@ -72,6 +72,7 @@ const state: OverlayState = {
   startedAt: Date.now(),
   speaking: { yo: false, ellos: false },
   problem: null,
+  groqLimit: false,
   engine: null,
   brain: 'needs-key',
   brainProblem: null,
@@ -201,6 +202,7 @@ const transcriber = new Transcriber(null, {
   },
   onProblem: (p) => {
     state.problem = p?.message ?? null;
+    state.groqLimit = p?.kind === 'limit';
     if (p?.kind === 'key') state.needsKey = true;
     if (p) log('problema:', p.message);
     pushState();
@@ -400,6 +402,7 @@ function wireIpc() {
       await checkGroqKey(clean);
       saveKey('groq', clean);
       state.problem = null;
+      state.groqLimit = false;
       useKey(clean);
       log('clave de Groq guardada');
       return { ok: true };

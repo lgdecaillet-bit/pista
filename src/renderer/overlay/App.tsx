@@ -16,6 +16,7 @@ const INITIAL: OverlayState = {
   startedAt: Date.now(),
   speaking: { yo: false, ellos: false },
   problem: null,
+  groqLimit: false,
   engine: null,
   brain: 'skipped',
   brainProblem: null,
@@ -35,6 +36,8 @@ export function App() {
   const [answer, setAnswer] = useState<ShownAnswer | null>(null);
   const [hiddenAnswer, setHiddenAnswer] = useState<number | null>(null);
   const [settings, setSettings] = useState(false);
+  /** Which key the settings open on, when a notice sends the user there. */
+  const [settingsKey, setSettingsKey] = useState<KeyName | null>(null);
   const [now, setNow] = useState(Date.now());
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -79,7 +82,7 @@ export function App() {
           aria-label="Ajustes"
           aria-expanded={settings}
           title="Ajustes"
-          onClick={() => setSettings((v) => !v)}
+          onClick={() => (setSettingsKey(null), setSettings((v) => !v))}
         >
           <span className="sphere" />
         </button>
@@ -105,7 +108,7 @@ export function App() {
 
       <section className="panel glass">
         {settings ? (
-          <Settings state={state} close={() => setSettings(false)} />
+          <Settings state={state} editFirst={settingsKey} close={() => setSettings(false)} />
         ) : state.needsKey ? (
           <KeyCard
             title="Conecta la transcripción"
@@ -133,6 +136,12 @@ export function App() {
             {state.problem && (
               <div className="notice warn">
                 <b>{state.problem}</b> Las frases quedan guardadas y se transcriben al volver.
+                {state.groqLimit && (
+                  <>
+                    {' '}
+                    <Link onClick={() => (setSettingsKey('groq'), setSettings(true))}>Usar otra clave</Link>
+                  </>
+                )}
               </div>
             )}
             {!state.paused && state.answers && state.brain === 'needs-key' && (
@@ -358,16 +367,37 @@ function KeyCard(props: {
   );
 }
 
-/** What the sphere opens: the real state of each connection, the shortcuts, privacy and the audio in use. */
-function Settings({ state, close }: { state: OverlayState; close: () => void }) {
-  const groq = state.needsKey ? { ok: false, text: 'Falta la clave' } : state.problem ? { ok: false, text: 'Con problemas' } : { ok: true, text: 'Conectado' };
+type KeyName = 'groq' | 'anthropic';
+
+/** What the sphere opens: the real state of each connection, the shortcuts, privacy and the audio in use.
+ *  Each key can be changed here, not only in the welcome (entry 67 of the bitácora). */
+function Settings({ state, editFirst, close }: { state: OverlayState; editFirst: KeyName | null; close: () => void }) {
+  const [editing, setEditing] = useState<KeyName | null>(editFirst);
+  const [changed, setChanged] = useState<KeyName | null>(null);
+  useEffect(() => setEditing(editFirst), [editFirst]);
+  const groq = state.needsKey
+    ? { ok: false, text: 'Falta la clave' }
+    : state.groqLimit
+      ? { ok: false, text: 'Sin cupo' }
+      : state.problem
+        ? { ok: false, text: 'Con problemas' }
+        : { ok: true, text: 'Conectado' };
   const claude = !state.answers
     ? { ok: false, text: 'Apagadas' }
     : state.brain === 'ready'
-      ? { ok: true, text: 'Conectado' }
+      ? state.brainProblem
+        ? { ok: false, text: 'Con problemas' }
+        : { ok: true, text: 'Conectado' }
       : state.brain === 'needs-key'
         ? { ok: false, text: 'Falta la clave' }
         : { ok: false, text: 'Ahora no' };
+  const done = (k: KeyName) => (setEditing(null), setChanged(k));
+  const change = (k: KeyName, has: boolean) =>
+    editing !== k && (
+      <button className="textlink keylink" onClick={() => (setEditing(k), setChanged(null))}>
+        {changed === k ? 'Clave cambiada. Cambiar otra vez' : has ? 'Cambiar clave' : 'Poner clave'}
+      </button>
+    );
   return (
     <div className="settings">
       <div className="group">
@@ -382,6 +412,17 @@ function Settings({ state, close }: { state: OverlayState; close: () => void }) 
           </div>
           <State {...groq} />
         </div>
+        {change('groq', !state.needsKey)}
+        {editing === 'groq' && (
+          <KeyEditor
+            placeholder="gsk_…"
+            problem={state.groqLimit ? 'Con una clave de otra cuenta de Groq vuelves a tener cupo gratis.' : null}
+            get={<Link onClick={() => api.openKeys()}>Sacar una clave en console.groq.com</Link>}
+            save={(k) => api.setKey(k)}
+            done={() => done('groq')}
+            cancel={() => setEditing(null)}
+          />
+        )}
       </div>
       <div className="group">
         <h5>Pensar la respuesta</h5>
@@ -407,6 +448,17 @@ function Settings({ state, close }: { state: OverlayState; close: () => void }) 
             <State {...claude} />
           )}
         </div>
+        {state.brain !== 'skipped' && change('anthropic', state.brain === 'ready')}
+        {editing === 'anthropic' && (
+          <KeyEditor
+            placeholder="sk-ant-…"
+            problem={state.brainProblem}
+            get={<Link onClick={() => api.openBrainKeys()}>Sacar una clave en console.anthropic.com</Link>}
+            save={(k) => api.setBrainKey(k)}
+            done={() => done('anthropic')}
+            cancel={() => setEditing(null)}
+          />
+        )}
         {[
           ['O', '#10a37f', 'OpenAI', 'GPT-6 Luna, con tu propia clave'],
           ['OR', '#4b5563', 'OpenRouter', 'Muchos modelos con una sola clave'],
@@ -464,6 +516,65 @@ function Settings({ state, close }: { state: OverlayState; close: () => void }) 
         </button>
         <button className="btn light sm" onClick={close}>
           Listo
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Changing a key inside the settings: it is checked before it replaces the saved one. */
+function KeyEditor(props: {
+  placeholder: string;
+  problem: string | null;
+  get: ReactNode;
+  save: (key: string) => Promise<KeyResult>;
+  done: () => void;
+  cancel: () => void;
+}) {
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    const r = await props.save(value);
+    setBusy(false);
+    if (r.ok) props.done();
+    else setMsg(r.message ?? 'No funcionó.');
+  };
+  return (
+    <div className="key-edit">
+      {props.problem && <p className="fine">{props.problem}</p>}
+      <form
+        className="keyrow"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <input
+          type="password"
+          placeholder={props.placeholder}
+          aria-label="Clave nueva"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), props.cancel())}
+          autoFocus
+          spellCheck={false}
+        />
+        <button className="btn orange" disabled={busy || !value.trim()}>
+          {busy ? 'Comprobando…' : 'Guardar'}
+        </button>
+      </form>
+      {msg ? (
+        <p className="fine err">{msg}</p>
+      ) : (
+        <p className="fine">La comprobamos antes de reemplazar la que tienes. Queda cifrada en este computador.</p>
+      )}
+      <div className="key-edit-foot">
+        <span className="fine">{props.get}</span>
+        <button className="textlink" onClick={props.cancel}>
+          Cancelar
         </button>
       </div>
     </div>

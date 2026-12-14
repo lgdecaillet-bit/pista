@@ -748,6 +748,39 @@ kbd {
   color: var(--mute);
   font-size: 12px;
 }
+.notice a {
+  color: inherit;
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+.keylink {
+  display: block;
+  margin: -2px 0 6px 10px;
+  font-size: 11.5px;
+}
+.key-edit {
+  padding: 10px;
+  margin-bottom: 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+}
+.key-edit > .fine:first-child {
+  margin: 0 0 8px;
+  color: var(--soft);
+}
+.key-edit-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.key-edit-foot .textlink {
+  margin-top: 7px;
+}
+.key-edit a {
+  color: var(--orange-on-ink);
+}
 .settings-foot {
   display: flex;
   justify-content: space-between;

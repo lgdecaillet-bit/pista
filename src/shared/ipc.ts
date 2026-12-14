@@ -36,6 +36,8 @@ export interface OverlayState {
   startedAt: number;
   speaking: Record<Speaker, boolean>;
   problem: string | null;
+  /** Groq said its free limit is used up: the settings offer to change the key right there. */
+  groqLimit: boolean;
   engine: string | null;
   brain: BrainStatus;
   brainProblem: string | null;
