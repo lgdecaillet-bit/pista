@@ -10,6 +10,10 @@ export type EngineEvent =
   | { type: 'ready'; mode: 'live' | 'test'; mic?: string; call?: string }
   | { type: 'speaking'; speaker: Speaker; on: boolean }
   | { type: 'segment'; speaker: Speaker; start: number; end: number; audio: Float32Array }
+  /** A short pause: the phrase so far, sent ahead in case the pause is the end. */
+  | { type: 'bet'; speaker: Speaker; start: number; end: number; audio: Float32Array }
+  /** They spoke again after a bet. */
+  | { type: 'resume'; speaker: Speaker }
   | { type: 'levels'; yo: number; ellos: number }
   | { type: 'test-ended' }
   | { type: 'error'; message: string };

@@ -12,5 +12,5 @@
     "types": ["node", "vite/client"],
     "noEmit": true
   },
-  "include": ["src", "electron.vite.config.ts"]
+  "include": ["src", "test/sim", "electron.vite.config.ts", "vitest.sim.config.ts"]
 }

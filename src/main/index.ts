@@ -5,6 +5,8 @@
 import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { BET_SILENCE_MS } from '../audio/segmenter';
+import { Bets } from '../stt/bets';
 import { echoesOf, isEcho } from '../stt/dedupe';
 import { cleanTranscript } from '../stt/filters';
 import { checkGroqKey, GroqError, transcribeGroq } from '../stt/groq';
@@ -30,8 +32,12 @@ let lineId = 0;
 let jobId = 0;
 const arrivedAt = new Map<number, number>();
 const promptOf = new Map<number, string>();
-/** The detector closes a phrase after 1 s of silence: that wait is part of what the user feels. */
+/** The detector closes a phrase after 1 s of silence: that wait is part of what the user feels.
+ *  On "Ellos" a bet goes out at BET_SILENCE_MS instead (entry 41 of the bitácora). */
 const CLOSE_SILENCE_MS = 1000;
+/** Silence that had passed when each job went to transcribe, to log how long the text took to show. */
+const silenceOf = new Map<number, number>();
+const bets = new Bets();
 const state: OverlayState = {
   needsKey: true,
   paused: false,
@@ -48,8 +54,12 @@ const transcriber = new Transcriber(null, {
   onResult: ({ job, text, ms }) => {
     const waited = Date.now() - (arrivedAt.get(job.id) ?? Date.now());
     arrivedAt.delete(job.id);
+    const silence = silenceOf.get(job.id) ?? CLOSE_SILENCE_MS;
+    silenceOf.delete(job.id);
     const prompt = promptOf.get(job.id) ?? '';
     promptOf.delete(job.id);
+    const verdict = bets.result(job.id);
+    if (!verdict.show) return log(`(apuesta descartada: volvieron a hablar) ${job.speaker} ${job.start.toFixed(1)}s «${text.trim()}»`);
     const clean = cleanTranscript(text);
     if (clean && repeatsContext(clean, prompt, job.end - job.start)) return log(`(repite el contexto) ${job.speaker} ${job.start.toFixed(1)}s «${clean}»`);
     const line: Line = { id: ++lineId, speaker: job.speaker, start: job.start, end: job.end, text: clean, ms };
@@ -60,8 +70,11 @@ const transcriber = new Transcriber(null, {
       for (const l of late) { lines.splice(lines.indexOf(l), 1); log(`(eco retirado) yo ${l.start.toFixed(1)}s «${l.text}»`); }
       toOverlay({ type: 'remove', ids: late.map((l) => l.id) });
     }
+    removeLines(verdict.replaces);
     lines.push(line);
-    log(`${job.speaker === 'yo' ? 'Yo   ' : 'Ellos'} ${job.start.toFixed(1)}–${job.end.toFixed(1)}s (groq ${ms} ms, visible ${CLOSE_SILENCE_MS + waited} ms tras callar): ${clean}`);
+    if (verdict.bet) verdict.bet.lineId = line.id;
+    const how = verdict.bet ? 'apuesta, ' : '';
+    log(`${job.speaker === 'yo' ? 'Yo   ' : 'Ellos'} ${job.start.toFixed(1)}–${job.end.toFixed(1)}s (${how}groq ${ms} ms, visible ${silence + waited} ms tras callar): ${clean}`);
     toOverlay({ type: 'line', line });
   },
   onProblem: (p) => {
@@ -71,6 +84,13 @@ const transcriber = new Transcriber(null, {
     pushState();
   },
 });
+
+function removeLines(ids: number[]) {
+  const gone = lines.filter((l) => ids.includes(l.id));
+  if (!gone.length) return;
+  for (const l of gone) { lines.splice(lines.indexOf(l), 1); log(`(reemplazada) ${l.speaker} ${l.start.toFixed(1)}s «${l.text}»`); }
+  toOverlay({ type: 'remove', ids: gone.map((l) => l.id) });
+}
 
 /** On noise Whisper sometimes just returns the context it was given: more words than fit in the audio.
  *  People do repeat phrases, so a repeat at a normal speaking pace is kept. */
@@ -112,11 +132,29 @@ function onEngine(e: EngineEvent) {
       state.speaking[e.speaker] = e.on;
       pushState();
       break;
-    case 'segment':
+    case 'bet': {
       if (state.paused) return;
-      arrivedAt.set(jobId + 1, Date.now());
-      transcriber.add({ id: ++jobId, speaker: e.speaker, start: e.start, end: e.end, audio: e.audio });
+      const id = ++jobId;
+      arrivedAt.set(id, Date.now());
+      silenceOf.set(id, BET_SILENCE_MS);
+      bets.place(e.speaker, id);
+      transcriber.add({ id, speaker: e.speaker, start: e.start, end: e.end, audio: e.audio });
       break;
+    }
+    case 'resume':
+      bets.resume(e.speaker);
+      break;
+    case 'segment': {
+      if (state.paused) return;
+      const id = ++jobId;
+      const { transcribe, removeNow } = bets.end(e.speaker, id);
+      removeLines(removeNow);
+      if (!transcribe) break;
+      arrivedAt.set(id, Date.now());
+      silenceOf.set(id, CLOSE_SILENCE_MS);
+      transcriber.add({ id, speaker: e.speaker, start: e.start, end: e.end, audio: e.audio });
+      break;
+    }
     case 'error':
       state.problem = e.message;
       log('error del motor:', e.message);
@@ -141,7 +179,10 @@ async function finishTest() {
 function setPaused(p: boolean) {
   state.paused = p;
   engine?.webContents.send('engine:command', p ? 'pause' : 'resume');
-  if (p) state.speaking = { yo: false, ellos: false };
+  if (p) {
+    state.speaking = { yo: false, ellos: false };
+    bets.clear();
+  }
   log(p ? 'en pausa' : 'escuchando');
   pushState();
 }

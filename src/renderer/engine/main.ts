@@ -3,7 +3,7 @@
 // and hands them to the main process for transcription. Nothing here talks to the internet.
 import * as ort from 'onnxruntime-web/wasm';
 import { Agc } from '../../audio/agc';
-import { Segmenter } from '../../audio/segmenter';
+import { BET_SILENCE_MS, Segmenter } from '../../audio/segmenter';
 import { SileroChannel, SileroSession } from '../../audio/silero';
 import type { EngineApi, EngineEvent, Speaker } from '../../shared/ipc';
 
@@ -33,7 +33,8 @@ async function main() {
   const channels: ChannelState[] = SPEAKERS.map((speaker) => ({
     speaker,
     silero: silero.channel(),
-    segmenter: new Segmenter(),
+    // Only "Ellos" bets on short pauses: it is the channel the answer depends on, and it keeps Groq under its limit.
+    segmenter: new Segmenter(speaker === 'ellos' ? { betSilenceMs: BET_SILENCE_MS } : {}),
     agc: new Agc(),
     level: 0,
   }));
@@ -113,6 +114,8 @@ async function main() {
   const handle = (ch: ChannelState, ev: ReturnType<Segmenter['push']>) => {
     if (!ev) return;
     if (ev.type === 'start') send({ type: 'speaking', speaker: ch.speaker, on: true });
+    else if (ev.type === 'bet') send({ type: 'bet', speaker: ch.speaker, start: ev.segment.start, end: ev.segment.end, audio: ev.segment.audio });
+    else if (ev.type === 'resume') send({ type: 'resume', speaker: ch.speaker });
     else {
       send({ type: 'speaking', speaker: ch.speaker, on: false });
       if (ev.type === 'end') send({ type: 'segment', speaker: ch.speaker, start: ev.segment.start, end: ev.segment.end, audio: ev.segment.audio });

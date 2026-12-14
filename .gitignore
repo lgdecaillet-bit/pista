@@ -12,3 +12,4 @@ src/renderer/public/models/
 src/renderer/public/ort/
 test/fixtures/*.wav
 test/fixtures/resultado.json
+test/sim/resultados/

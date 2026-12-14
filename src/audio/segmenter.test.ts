@@ -59,4 +59,35 @@ describe('Segmenter', () => {
     const [s] = ends(run([[0.9, 2000], [0, 1200]]));
     expect(s.end - s.start).toBeLessThan(2.7);
   });
+
+  describe('bets on a short pause', () => {
+    const bet = { betSilenceMs: 350 };
+    const types = (ev: SegmenterEvent[]) => ev.map((e) => e.type);
+
+    it('hands out the phrase at 350 ms of silence and still closes it at 1 s', () => {
+      const ev = run([[0.9, 2000], [0, 1300]], bet);
+      expect(types(ev)).toEqual(['start', 'bet', 'end']);
+      const b = ev[1].type === 'bet' ? ev[1].segment : null;
+      expect(b!.reason).toBe('bet');
+      expect(b!.end - b!.start).toBeCloseTo(ends(ev)[0].end - ends(ev)[0].start, 1);
+    });
+
+    it('calls the bet off when they speak again, and the phrase keeps all its audio', () => {
+      const ev = run([[0.9, 2000], [0, 500], [0.9, 1500], [0, 1300]], bet);
+      expect(types(ev)).toEqual(['start', 'bet', 'resume', 'bet', 'end']);
+      expect(ends(ev)[0].end - ends(ev)[0].start).toBeGreaterThan(3.8);
+    });
+
+    it('does not bet on a pause shorter than 350 ms', () => {
+      expect(types(run([[0.9, 2000], [0, 250], [0.9, 1000], [0, 1300]], bet))).toEqual(['start', 'bet', 'end']);
+    });
+
+    it('does not bet on a noise too short to be speech', () => {
+      expect(types(run([[0.9, 200], [0, 1300]], bet))).toEqual(['start', 'discard']);
+    });
+
+    it('makes no bets unless asked', () => {
+      expect(types(run([[0.9, 2000], [0, 500], [0.9, 1500], [0, 1300]]))).toEqual(['start', 'end']);
+    });
+  });
 });
