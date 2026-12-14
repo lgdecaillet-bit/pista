@@ -1,7 +1,7 @@
 {
   "name": "pista",
   "productName": "Pista",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Copiloto de reuniones de Plogy: escucha la llamada, transcribe y sugiere, invisible en pantalla compartida.",
   "author": "Plogy",
