@@ -1,4 +1,4 @@
-// The early answer. While "Ellos" are still talking, Merlin keeps asking the AI what "Yo" should say, with the
+// The early answer. While "Ellos" are still talking, Pista keeps asking the AI what "Yo" should say, with the
 // words heard so far. Attempts run in two lanes:
 //   - steady: one at a time, never cancelled by newer words, so there is always a complete draft to read;
 //   - fresh: always the latest words, replaced on every new word until one gets to answer. The fresh attempt made

@@ -6,7 +6,7 @@ aparece cuando compartes pantalla ni en las grabaciones.
 
 Es de código abierto y la hace [Plogy](https://plogy.xyz).
 
-### [⬇ Descargar Pista para Windows](https://github.com/lgdecaillet-bit/merlin/releases/latest/download/Pista-Windows.zip)
+### [⬇ Descargar Pista para Windows](https://github.com/lgdecaillet-bit/pista/releases/latest/download/Pista-Windows.zip)
 
 Para Windows 10 y 11 (64 bits). Pesa unos 150 MB.
 
@@ -43,7 +43,7 @@ el texto, directo a Claude.
 
 ## Desinstalar
 
-Borra la carpeta de Pista. Si también quieres borrar tus claves, borra la carpeta `%APPDATA%\merlin`.
+Borra la carpeta de Pista. Si también quieres borrar tus claves, borra la carpeta `%APPDATA%\pista`.
 
 ## Para desarrollar
 

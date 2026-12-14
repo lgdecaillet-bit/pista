@@ -1,4 +1,4 @@
-// The instructions Merlin gives to the AI. The prompt has three parts (see provider.ts): the system part is the
+// The instructions Pista gives to the AI. The prompt has three parts (see provider.ts): the system part is the
 // same for the whole meeting, the history changes when a phrase ends, the live part changes every few words.
 import type { Speaker } from '../shared/ipc';
 

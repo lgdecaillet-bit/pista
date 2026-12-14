@@ -1,6 +1,6 @@
 # Lumen CRM: ficha para la reunión con Distribuidora Andina
 
-Empresa inventada para las pruebas de Merlin. Ningún dato es real.
+Empresa inventada para las pruebas de Pista. Ningún dato es real.
 
 ## Qué vendemos
 

@@ -1,5 +1,5 @@
-const key = process.env.MERLIN_KEY_GROQ;
-const system = 'Eres Merlin, un copiloto que le sopla a una persona qué decir durante una reunión en vivo. «Yo» es la persona a la que ayudas; «Ellos» son los demás. Escribe lo que «Yo» debería decir ahora: una línea directa de máximo 20 palabras y hasta dos apoyos cortos que empiecen con «- ». Si falta un dato concreto, deja un hueco «___». Nada más.';
+const key = process.env.PISTA_KEY_GROQ;
+const system = 'Eres Pista, un copiloto que le sopla a una persona qué decir durante una reunión en vivo. «Yo» es la persona a la que ayudas; «Ellos» son los demás. Escribe lo que «Yo» debería decir ahora: una línea directa de máximo 20 palabras y hasta dos apoyos cortos que empiecen con «- ». Si falta un dato concreto, deja un hueco «___». Nada más.';
 const user = 'Conversación hasta ahora:\nYo: Hola, gracias por recibirnos hoy, queríamos mostrarles cómo funciona la plataforma.\nEllos: El presupuesto para este trimestre ronda los cincuenta millones de pesos.\n\nLo último de Ellos (pueden seguir hablando): «¿Cuánto cuesta el paquete completo y qué incluye el soporte?»\n\nLo que debería decir Yo:';
 async function once(model, extra) {
   const t0 = performance.now(); let first = 0, text = '', usage = null, headers = null;

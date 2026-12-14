@@ -5,10 +5,10 @@ import type { KeyResult, Line, OverlayApi, OverlayState, ShownAnswer, Speaker } 
 
 declare global {
   interface Window {
-    merlin: OverlayApi;
+    overlay: OverlayApi;
   }
 }
-const api = window.merlin;
+const api = window.overlay;
 
 const INITIAL: OverlayState = {
   needsKey: false,

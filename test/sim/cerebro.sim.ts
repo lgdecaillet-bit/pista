@@ -51,14 +51,14 @@ interface Line {
 
 function brain(): Brain {
   if (BRAIN === 'groq') {
-    if (!env.MERLIN_KEY_GROQ) throw new Error('Falta la clave de Groq.');
+    if (!env.PISTA_KEY_GROQ) throw new Error('Falta la clave de Groq.');
     const o = groqOptions(env.SIM_MODEL);
     // SIM_EXTRA replaces the extra request fields, for models that do not take the ones of the default model.
     const extra = env.SIM_EXTRA ? { extra: JSON.parse(env.SIM_EXTRA) as Record<string, unknown>, thinkingAllowance: Number(env.SIM_THINK ?? 0) } : {};
-    return openAiCompatibleBrain(env.MERLIN_KEY_GROQ, { ...o, ...extra });
+    return openAiCompatibleBrain(env.PISTA_KEY_GROQ, { ...o, ...extra });
   }
-  if (!env.MERLIN_KEY_ANTHROPIC) throw new Error('Falta la clave de Anthropic.');
-  return anthropicBrain(env.MERLIN_KEY_ANTHROPIC, env.SIM_MODEL);
+  if (!env.PISTA_KEY_ANTHROPIC) throw new Error('Falta la clave de Anthropic.');
+  return anthropicBrain(env.PISTA_KEY_ANTHROPIC, env.SIM_MODEL);
 }
 
 interface Spoken {

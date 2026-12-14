@@ -16,4 +16,4 @@ const api: OverlayApi = {
   copy: (text) => ipcRenderer.send('overlay:copy', text),
   showWelcome: () => ipcRenderer.send('overlay:show-welcome'),
 };
-contextBridge.exposeInMainWorld('merlin', api);
+contextBridge.exposeInMainWorld('overlay', api);

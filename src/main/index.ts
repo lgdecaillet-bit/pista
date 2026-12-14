@@ -1,10 +1,10 @@
-// Pista (formerly Merlin), main process: windows, shortcuts, audio permissions, transcription with Groq and the
+// Pista, main process: windows, shortcuts, audio permissions, transcription with Groq and the
 // answer with Claude.
 //   --test-audio=<folder>  plays <folder>/yo.wav and <folder>/ellos.wav instead of the microphone and the call
 //   --exit-after-test      prints a summary and quits when the test audio ends
 //   --capturable           development only: lets screenshots see the overlay (for documentation)
 //   --bienvenida           opens the welcome again, even if it was already done
-// Keys: the ones saved from the overlay; in development MERLIN_KEY_GROQ and MERLIN_KEY_ANTHROPIC also work
+// Keys: the ones saved from the overlay; in development PISTA_KEY_GROQ and PISTA_KEY_ANTHROPIC also work
 // (scripts/con-claves.ps1 loads them for one command).
 import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, screen, session, shell } from 'electron';
 import fs from 'node:fs';
@@ -29,11 +29,23 @@ const arg = (k: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.sl
 const testDir = arg('test-audio');
 const exitAfterTest = process.argv.includes('--exit-after-test');
 const capturable = process.argv.includes('--capturable') && !app.isPackaged;
-const log = (...a: unknown[]) => console.log('[merlin]', ...a);
+const log = (...a: unknown[]) => console.log('[pista]', ...a);
 
-// The saved keys live in this folder. It is pinned to the old internal name so that renaming the app (entry 57 of
-// the bitácora) or packaging it under another product name never loses them.
-app.setPath('userData', path.join(app.getPath('appData'), 'merlin'));
+// The saved keys live in %APPDATA%\pista, pinned so that packaging the app under another product name never loses
+// them. Until entry 65 of the bitácora it was %APPDATA%\merlin: the first launch moves that folder whole, and the keys
+// keep working because safeStorage's own key travels in the same folder. If it cannot be moved (an older copy of the
+// app is open), this launch uses it where it is and the next one tries again.
+const dataDir = path.join(app.getPath('appData'), 'pista');
+const oldDataDir = path.join(app.getPath('appData'), 'merlin');
+if (!fs.existsSync(dataDir) && fs.existsSync(oldDataDir)) {
+  try {
+    fs.renameSync(oldDataDir, dataDir);
+    log('datos movidos de %APPDATA%\\merlin a %APPDATA%\\pista');
+  } catch {
+    log('no pude mover %APPDATA%\\merlin; esta vez la uso donde está');
+  }
+}
+app.setPath('userData', fs.existsSync(dataDir) || !fs.existsSync(oldDataDir) ? dataDir : oldDataDir);
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -91,11 +103,11 @@ let ellosStoppedAt: number | null = null;
 const answers: { id: number; question: string; text: string; visibleMs: number | null; settled: boolean }[] = [];
 
 /** Keep the connections to the brain's provider and to the ear's open while the meeting is heard
- *  (entries 49 and 54 of the bitácora). MERLIN_SIN_CONEXION_ABIERTA=1 turns both off, to measure the difference. */
+ *  (entries 49 and 54 of the bitácora). PISTA_SIN_CONEXION_ABIERTA=1 turns both off, to measure the difference. */
 const warmer = new Warmer();
 const earWarmer = new Warmer();
 let hasEarKey = false;
-const warmOff = process.env.MERLIN_SIN_CONEXION_ABIERTA === '1';
+const warmOff = process.env.PISTA_SIN_CONEXION_ABIERTA === '1';
 const syncWarmer = () => {
   const on = !warmOff && !state.paused;
   warmer.keep(on && state.answers && brain ? (brain.warmUrl ?? null) : null);
@@ -504,8 +516,8 @@ app.whenReady().then(() => {
   wirePermissions();
   wireIpc();
   const env = (n: string) => process.env[n]?.trim() || null;
-  useKey(readKey('groq') ?? env('MERLIN_KEY_GROQ') ?? env('MERLIN_GROQ_KEY'));
-  useBrainKey(readKey('anthropic') ?? env('MERLIN_KEY_ANTHROPIC'));
+  useKey(readKey('groq') ?? env('PISTA_KEY_GROQ'));
+  useBrainKey(readKey('anthropic') ?? env('PISTA_KEY_ANTHROPIC'));
   if (needsWelcome()) createWelcome();
   createOverlay();
   createEngine();

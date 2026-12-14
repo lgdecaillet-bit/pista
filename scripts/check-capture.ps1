@@ -1,4 +1,4 @@
-# Fase 0: comprueba que la ventana de Merlin no sale en las capturas de Windows.
+# Fase 0: comprueba que la ventana de Pista no sale en las capturas de Windows.
 # Abre la ventana de prueba (magenta, protegida) y una de control (verde, normal),
 # captura la pantalla con cada método, oculta y vuelve a mostrar la protegida, y repite.
 # Uso: powershell -ExecutionPolicy Bypass -File scripts\check-capture.ps1
@@ -67,7 +67,7 @@ $methods = @(
   @{ id = 'gfxcapture'; name = 'Windows.Graphics.Capture: Meet en Chrome, Recortes'; kind = 'screen' },
   @{ id = 'powershell'; name = 'CopyFromScreen (.NET)'; kind = 'screen' },
   @{ id = 'gfxctrl'; name = 'Compartir solo una ventana (control verde)'; kind = 'ctrlwindow' },
-  @{ id = 'gfxwindow'; name = 'Compartir solo la ventana de Merlin'; kind = 'window' }
+  @{ id = 'gfxwindow'; name = 'Compartir solo la ventana de Pista'; kind = 'window' }
 )
 
 function Capture($m, $s, $tag) {

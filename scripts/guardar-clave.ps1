@@ -1,5 +1,5 @@
 ﻿# Small window to paste an API key. The key is encrypted with Windows (DPAPI, current user) and stored in
-# %LOCALAPPDATA%\Merlin\claves\<provider>.clave. It is never printed, logged or written in plain text.
+# %LOCALAPPDATA%\Pista\claves\<provider>.clave. It is never printed, logged or written in plain text.
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Security
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
@@ -25,7 +25,7 @@ function Find-Provider([string]$key) {
 
 $font = New-Object System.Drawing.Font('Segoe UI', 10)
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'Merlin: guardar una clave'
+$form.Text = 'Pista: guardar una clave'
 $form.Font = $font
 $form.ClientSize = New-Object System.Drawing.Size(480, 250)
 $form.FormBorderStyle = 'FixedDialog'
@@ -75,10 +75,10 @@ $combo.Add_SelectedIndexChanged({ $save.Enabled = ($box.Text.Trim().Length -ge 1
 $save.Add_Click({
   try {
     $id = $providers[[string]$combo.SelectedItem]
-    $dir = Join-Path $env:LOCALAPPDATA 'Merlin\claves'
+    $dir = Join-Path $env:LOCALAPPDATA 'Pista\claves'
     New-Item -ItemType Directory -Force $dir | Out-Null
     $bytes = [Text.Encoding]::UTF8.GetBytes($box.Text.Trim())
-    $entropy = [Text.Encoding]::UTF8.GetBytes('Merlin-clave')
+    $entropy = [Text.Encoding]::UTF8.GetBytes('Pista-clave')
     $enc = [Security.Cryptography.ProtectedData]::Protect($bytes, $entropy, 'CurrentUser')
     [IO.File]::WriteAllBytes((Join-Path $dir "$id.clave"), $enc)
     [Array]::Clear($bytes, 0, $bytes.Length)
