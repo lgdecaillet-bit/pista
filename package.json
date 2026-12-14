@@ -1,8 +1,11 @@
 {
   "name": "merlin",
+  "productName": "Pista",
   "version": "0.1.0",
   "private": true,
   "description": "Copiloto de reuniones de Plogy: escucha la llamada, transcribe y sugiere, invisible en pantalla compartida.",
+  "author": "Plogy",
+  "license": "MIT",
   "main": "out/main/index.js",
   "scripts": {
     "assets": "node scripts/copy-assets.mjs",
@@ -12,7 +15,46 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "fixtures": "node scripts/make-fixtures.mjs",
-    "test:audio": "npm run build && electron . --test-audio=test/fixtures --exit-after-test"
+    "test:audio": "npm run build && electron . --test-audio=test/fixtures --exit-after-test",
+    "dist": "npm run build && electron-builder --win zip --publish never"
+  },
+  "build": {
+    "appId": "xyz.plogy.pista",
+    "productName": "Pista",
+    "copyright": "Copyright © 2026 Plogy",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**/*",
+      "!out/renderer/assets/*.wasm",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "es",
+      "es-419",
+      "en-US"
+    ],
+    "artifactName": "Pista-Windows.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "publish": null,
+    "extraFiles": [
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      }
+    ]
   },
   "devDependencies": {
     "@ricky0123/vad-web": "^0.0.31",
@@ -21,15 +63,16 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "onnxruntime-web": "^1.31.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.18.0",
-    "onnxruntime-web": "^1.31.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "@anthropic-ai/sdk": "^1.18.0"
   }
 }
