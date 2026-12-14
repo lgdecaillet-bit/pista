@@ -7,7 +7,7 @@
 
 <br><br>
 
-<a href="https://github.com/lgdecaillet-bit/pista/releases/latest/download/Pista-Windows.zip"><img src="docs/readme/descargar.png" width="340" alt="Descargar Pista para Windows"></a>
+<a href="#instalar"><img src="docs/readme/descargar.png" width="340" alt="Descargar Pista para Windows"></a>
 
 <sub>Windows 10 y 11 (64 bits) · unos 150 MB · <a href="https://github.com/lgdecaillet-bit/pista/releases">todas las versiones</a></sub>
 
@@ -28,14 +28,33 @@ Su ventanita no aparece cuando compartes pantalla ni en las grabaciones. Solo t�
 
 ## Instalar
 
-1. Descarga `Pista-Windows.zip` con el botón de arriba.
+Abre **PowerShell** (búscalo en el menú Inicio), pega esta línea y presiona Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/lgdecaillet-bit/pista/main/instalar.ps1 | iex
+```
+
+Baja la última versión, deja a Pista en el menú Inicio y la abre. Para actualizarla, vuelve a pegar la misma línea:
+tus claves y ajustes se quedan. Lo que hace la línea está en [instalar.ps1](instalar.ps1), a la vista de cualquiera.
+
+<details>
+<summary>Otra forma: bajar el zip</summary>
+
+1. Descarga [Pista-Windows.zip](https://github.com/lgdecaillet-bit/pista/releases/latest/download/Pista-Windows.zip).
 2. Haz clic derecho sobre el archivo, elige **Extraer todo** y guárdalo donde quieras (por ejemplo, en Documentos).
    Queda una sola carpeta, **Pista**, con todo adentro.
 3. Abre la carpeta **Pista** y haz doble clic en **Pista.exe**.
 
-> **Si Windows dice «Windows protegió su PC»,** toca **Más información** y después **Ejecutar de todas formas**. Pasa
-> con las apps que no compran un certificado de firma, y solo lo pregunta la primera vez. El código está aquí mismo, a
-> la vista de cualquiera.
+Si Windows dice «Windows protegió su PC», toca **Más información** y después **Ejecutar de todas formas**. Ese aviso
+sale con los programas bajados desde el navegador que no tienen firma, y solo aparece la primera vez. Con la línea de
+PowerShell no aparece.
+
+</details>
+
+> **Si Windows dice que Smart App Control bloqueó Pista:** Pista todavía no está firmada y estamos tramitando la firma.
+> Smart App Control no deja abrir igual un programa sin firma, ni con la línea ni con el zip. Windows le pregunta a
+> Microsoft por cada programa nuevo, y a veces lo deja pasar al rato: vuelve a intentarlo más tarde. No te recomendamos
+> apagar Smart App Control, porque después no se puede volver a encender sin reinstalar Windows.
 
 La primera vez se abre una bienvenida que te lleva paso a paso: conectas Groq, conectas Claude y pruebas el audio. Son
 unos cinco minutos.
@@ -68,7 +87,12 @@ el texto, directo a Claude.
 
 ## Desinstalar
 
-Si marcaste «Abrir al iniciar Windows», desmárcalo primero en el ícono junto al reloj. Después borra la carpeta de Pista. Si también quieres borrar tus claves, borra la carpeta `%APPDATA%\pista`.
+1. Si marcaste «Abrir al iniciar Windows», desmárcalo en el ícono junto al reloj. Después ciérrala con **Salir de Pista**.
+2. Borra la carpeta de Pista: `%LOCALAPPDATA%\Programs\Pista` si la instalaste con la línea de PowerShell, o la carpeta
+   donde extrajiste el zip.
+3. Si la instalaste con la línea, borra también el acceso **Pista** que está en
+   `%APPDATA%\Microsoft\Windows\Start Menu\Programs`.
+4. Si también quieres borrar tus claves, borra la carpeta `%APPDATA%\pista`.
 
 ## Para desarrollar
 
