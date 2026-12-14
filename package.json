@@ -16,7 +16,7 @@
     "test": "vitest run",
     "fixtures": "node scripts/make-fixtures.mjs",
     "test:audio": "npm run build && electron . --test-audio=test/fixtures --exit-after-test",
-    "dist": "npm run build && electron-builder --win zip --publish never"
+    "dist": "npm run build && electron-builder --win dir --publish never && node scripts/armar-zip.mjs"
   },
   "build": {
     "appId": "xyz.plogy.pista",
@@ -40,7 +40,7 @@
     "win": {
       "target": [
         {
-          "target": "zip",
+          "target": "dir",
           "arch": [
             "x64"
           ]

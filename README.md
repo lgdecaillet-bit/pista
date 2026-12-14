@@ -29,9 +29,9 @@ Su ventanita no aparece cuando compartes pantalla ni en las grabaciones. Solo t�
 ## Instalar
 
 1. Descarga `Pista-Windows.zip` con el botón de arriba.
-2. Haz clic derecho sobre el archivo, elige **Extraer todo** y guarda la carpeta donde quieras (por ejemplo, en
-   Documentos).
-3. Abre la carpeta y haz doble clic en **Pista.exe**.
+2. Haz clic derecho sobre el archivo, elige **Extraer todo** y guárdalo donde quieras (por ejemplo, en Documentos).
+   Queda una sola carpeta, **Pista**, con todo adentro.
+3. Abre la carpeta **Pista** y haz doble clic en **Pista.exe**.
 
 > **Si Windows dice «Windows protegió su PC»,** toca **Más información** y después **Ejecutar de todas formas**. Pasa
 > con las apps que no compran un certificado de firma, y solo lo pregunta la primera vez. El código está aquí mismo, a
