@@ -126,7 +126,8 @@ async function main() {
     void process(m.data.ch);
   };
 
-  setInterval(() => send({ type: 'levels', yo: channels[0].level, ellos: channels[1].level }), 500);
+  // Often enough for the meters of the welcome window.
+  setInterval(() => send({ type: 'levels', yo: channels[0].level, ellos: channels[1].level }), 150);
 
   const finish = async () => {
     while (queues.some((q) => q.length) || busy.some(Boolean)) await new Promise((r) => setTimeout(r, 50));

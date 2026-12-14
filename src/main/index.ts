@@ -1,7 +1,9 @@
-// Merlin, main process: windows, shortcuts, audio permissions, transcription with Groq and the answer with Claude.
+// Pista (formerly Merlin), main process: windows, shortcuts, audio permissions, transcription with Groq and the
+// answer with Claude.
 //   --test-audio=<folder>  plays <folder>/yo.wav and <folder>/ellos.wav instead of the microphone and the call
 //   --exit-after-test      prints a summary and quits when the test audio ends
 //   --capturable           development only: lets screenshots see the overlay (for documentation)
+//   --bienvenida           opens the welcome again, even if it was already done
 // Keys: the ones saved from the overlay; in development MERLIN_KEY_GROQ and MERLIN_KEY_ANTHROPIC also work
 // (scripts/con-claves.ps1 loads them for one command).
 import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, session, shell } from 'electron';
@@ -19,7 +21,7 @@ import { cleanTranscript } from '../stt/filters';
 import { checkGroqKey, GROQ_WARM_URL, GroqError, transcribeGroq } from '../stt/groq';
 import { words } from '../stt/text';
 import { Transcriber } from '../stt/transcriber';
-import type { EngineConfig, EngineEvent, KeyResult, Line, OverlayEvent, OverlayState } from '../shared/ipc';
+import type { EngineConfig, EngineEvent, KeyResult, Line, OverlayEvent, OverlayState, Speaker, WelcomePage, WelcomeState } from '../shared/ipc';
 import { readKey, saveKey } from './secrets';
 import { fadeIn, makeStealth, STEALTH_OPTIONS } from './stealth';
 
@@ -29,11 +31,18 @@ const exitAfterTest = process.argv.includes('--exit-after-test');
 const capturable = process.argv.includes('--capturable') && !app.isPackaged;
 const log = (...a: unknown[]) => console.log('[merlin]', ...a);
 
+// The saved keys live in this folder. It is pinned to the old internal name so that renaming the app (entry 57 of
+// the bitácora) or packaging it under another product name never loses them.
+app.setPath('userData', path.join(app.getPath('appData'), 'merlin'));
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let overlay: BrowserWindow | null = null;
 let engine: BrowserWindow | null = null;
+/** The welcome of the first launch (entry 60). While it is open nothing is transcribed. */
+let welcome: BrowserWindow | null = null;
+const WELCOME_FLAG = () => path.join(app.getPath('userData'), 'bienvenida.json');
+const levels: Record<Speaker, number> = { yo: 0, ellos: 0 };
 const lines: Line[] = [];
 let lineId = 0;
 let jobId = 0;
@@ -57,7 +66,19 @@ const state: OverlayState = {
 };
 
 const toOverlay = (e: OverlayEvent) => overlay?.webContents.send('overlay:event', e);
-const pushState = () => toOverlay({ type: 'state', state: { ...state, speaking: { ...state.speaking } } });
+const welcomeState = (): WelcomeState => ({
+  groq: !state.needsKey,
+  brain: state.brain,
+  engine: state.engine,
+  problem: state.problem,
+  speaking: { ...state.speaking },
+  levels: { ...levels },
+});
+const toWelcome = () => welcome?.webContents.send('welcome:state', welcomeState());
+const pushState = () => {
+  toOverlay({ type: 'state', state: { ...state, speaking: { ...state.speaking } } });
+  toWelcome();
+};
 
 // ---- The brain: what to say, written when "Ellos" stop talking (entries 35 and 41 of the bitácora). ----
 let brain: Brain | null = null;
@@ -211,7 +232,14 @@ function useKey(k: string | null) {
 }
 
 function onEngine(e: EngineEvent) {
+  // During the welcome only the audio test runs: no phrase goes out to be transcribed.
+  if (welcome && (e.type === 'segment' || e.type === 'bet')) return;
   switch (e.type) {
+    case 'levels':
+      levels.yo = e.yo;
+      levels.ellos = e.ellos;
+      toWelcome();
+      break;
     case 'ready':
       state.engine = e.mode === 'test' ? 'Audio de prueba' : `${e.mic ?? 'micrófono'} + audio del computador`;
       state.startedAt = Date.now();
@@ -350,7 +378,7 @@ function wireIpc() {
     pushState();
     lines.forEach((line) => toOverlay({ type: 'line', line }));
     toOverlay({ type: 'answer', answer });
-    if (overlay && !overlay.isVisible()) void fadeIn(overlay);
+    if (overlay && !overlay.isVisible() && !welcome) void fadeIn(overlay);
   });
   ipcMain.handle('overlay:set-key', async (_e, k: string): Promise<KeyResult> => {
     const clean = String(k ?? '').trim();
@@ -388,11 +416,56 @@ function wireIpc() {
   ipcMain.on('overlay:hide', () => overlay?.hide());
   ipcMain.on('overlay:open-keys', () => void shell.openExternal('https://console.groq.com/keys'));
   ipcMain.on('overlay:open-brain-keys', () => void shell.openExternal('https://console.anthropic.com/settings/keys'));
+  ipcMain.on('welcome:ready', () => toWelcome());
+  ipcMain.on('welcome:open', (_e, page: WelcomePage) => {
+    const urls: Record<WelcomePage, string> = {
+      'groq-keys': 'https://console.groq.com/keys',
+      'anthropic-keys': 'https://console.anthropic.com/settings/keys',
+      'anthropic-billing': 'https://console.anthropic.com/settings/billing',
+    };
+    if (urls[page]) void shell.openExternal(urls[page]);
+  });
+  ipcMain.on('welcome:done', () => welcome?.close());
   ipcMain.on('overlay:resize', (_e, h: number) => {
     if (!overlay) return;
     const [w] = overlay.getSize();
     overlay.setSize(w, Math.max(60, Math.min(640, Math.ceil(h))));
   });
+}
+
+function needsWelcome(): boolean {
+  if (testDir) return false;
+  if (process.argv.includes('--bienvenida')) return true;
+  return !fs.existsSync(WELCOME_FLAG());
+}
+
+function createWelcome() {
+  welcome = new BrowserWindow({
+    width: 560,
+    height: 780,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#111315',
+    title: 'Bienvenida a Pista',
+    show: false,
+    webPreferences: { preload: path.join(__dirname, '../preload/welcome.js'), contextIsolation: true, sandbox: true },
+  });
+  welcome.once('ready-to-show', () => welcome?.show());
+  // Closing it, with the last button or with the X, ends the welcome: the overlay takes over and asks for
+  // whatever key is still missing.
+  welcome.on('closed', () => {
+    welcome = null;
+    try {
+      fs.writeFileSync(WELCOME_FLAG(), JSON.stringify({ hecha: new Date().toISOString() }));
+    } catch (err) {
+      log('no pude guardar que la bienvenida terminó:', (err as Error).message);
+    }
+    log('bienvenida terminada');
+    if (overlay && !overlay.isVisible()) void fadeIn(overlay);
+  });
+  void load(welcome, 'welcome.html');
 }
 
 function wirePermissions() {
@@ -419,6 +492,7 @@ app.whenReady().then(() => {
   const env = (n: string) => process.env[n]?.trim() || null;
   useKey(readKey('groq') ?? env('MERLIN_KEY_GROQ') ?? env('MERLIN_GROQ_KEY'));
   useBrainKey(readKey('anthropic') ?? env('MERLIN_KEY_ANTHROPIC'));
+  if (needsWelcome()) createWelcome();
   createOverlay();
   createEngine();
   wireShortcuts();

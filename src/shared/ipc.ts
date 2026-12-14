@@ -74,6 +74,34 @@ export interface OverlayApi {
   openBrainKeys(): void;
 }
 
+/** What the welcome window needs to guide the first launch (entry 60 of the bitácora). */
+export interface WelcomeState {
+  /** The transcription key is saved. */
+  groq: boolean;
+  brain: BrainStatus;
+  /** Which microphone and computer audio are being heard, once the audio started. */
+  engine: string | null;
+  /** An audio problem, in words for the user. */
+  problem: string | null;
+  /** The voice detector hears someone on that channel. */
+  speaking: Record<Speaker, boolean>;
+  /** Loudness of each channel (RMS, 0 to 1), for the meters. */
+  levels: Record<Speaker, number>;
+}
+
+export type WelcomePage = 'groq-keys' | 'anthropic-keys' | 'anthropic-billing';
+
+export interface WelcomeApi {
+  onState(cb: (s: WelcomeState) => void): void;
+  ready(): void;
+  setKey(key: string): Promise<KeyResult>;
+  setBrainKey(key: string): Promise<KeyResult>;
+  skipBrain(): void;
+  open(page: WelcomePage): void;
+  /** The user finished (or closed) the welcome: the overlay takes over. */
+  done(): void;
+}
+
 export interface EngineApi {
   config(): Promise<EngineConfig>;
   send(e: EngineEvent): void;
