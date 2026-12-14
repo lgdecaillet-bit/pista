@@ -51,7 +51,7 @@ PowerShell no aparece.
 
 </details>
 
-> **Si Windows dice que Smart App Control bloqueó Pista:** Pista todavía no está firmada y estamos tramitando la firma.
+> **Si Windows dice que Smart App Control bloqueó Pista:** Pista todavía no está firmada.
 > Smart App Control no deja abrir igual un programa sin firma, ni con la línea ni con el zip. Windows le pregunta a
 > Microsoft por cada programa nuevo, y a veces lo deja pasar al rato: vuelve a intentarlo más tarde. No te recomendamos
 > apagar Smart App Control, porque después no se puede volver a encender sin reinstalar Windows.
@@ -117,6 +117,11 @@ npm start
 descarga apunta siempre a la última.
 
 El plan está en [docs/plan.html](docs/plan.html) y cada decisión, en [docs/BITACORA.md](docs/BITACORA.md).
+
+## Privacidad
+
+Pista no tiene servidor propio. El audio va a Groq y el texto a Claude, con tus claves, y en pausa no se envía nada.
+Todo el detalle está en la [política de privacidad](PRIVACIDAD.md).
 
 ## Licencia
 

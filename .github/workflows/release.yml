@@ -38,11 +38,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          # Las notas de cada versión enlazan a cómo instalar y a la política de privacidad (entrada 79).
+          NOTAS: "Para instalar o actualizar, mira la sección [Instalar](https://github.com/lgdecaillet-bit/pista#instalar). [Privacidad](https://github.com/lgdecaillet-bit/pista/blob/main/PRIVACIDAD.md)"
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/Pista-Windows.zip --clobber
           else
-            gh release create "$TAG" dist/Pista-Windows.zip --title "Pista $TAG" --generate-notes
+            gh release create "$TAG" dist/Pista-Windows.zip --title "Pista $TAG" --generate-notes --notes "$NOTAS"
           fi
 
       - name: Guardar el zip (ejecución manual)
