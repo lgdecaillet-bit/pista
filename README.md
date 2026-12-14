@@ -96,7 +96,9 @@ El plan está en [docs/plan.html](docs/plan.html) y cada decisión, en [docs/BIT
 
 ## Licencia
 
-MIT. Mira [LICENSE](LICENSE).
+El código es MIT: mira [LICENSE](LICENSE). La tipografía Plogy Display va con la licencia abierta de fuentes SIL OFL 1.1
+([OFL.txt](src/renderer/public/fonts/OFL.txt)): se puede usar y modificar libremente, pero una versión modificada no puede
+llamarse «Plogy Display».
 
 <br>
 
