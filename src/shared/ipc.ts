@@ -39,6 +39,8 @@ export interface OverlayState {
   engine: string | null;
   brain: BrainStatus;
   brainProblem: string | null;
+  /** The «Respuestas» switch: off, the brain is not asked and its card is not shown (entry 62). */
+  answers: boolean;
 }
 
 /** The suggested answer on screen. */
@@ -72,6 +74,12 @@ export interface OverlayApi {
   resize(height: number): void;
   openKeys(): void;
   openBrainKeys(): void;
+  /** Turn the answers on or off. On, with the brain turned down for now, asks for its key again. */
+  setAnswers(on: boolean): void;
+  /** Put a text on the clipboard (the overlay window never takes focus, so it goes through the main process). */
+  copy(text: string): void;
+  /** Open the welcome again. */
+  showWelcome(): void;
 }
 
 /** What the welcome window needs to guide the first launch (entry 60 of the bitácora). */

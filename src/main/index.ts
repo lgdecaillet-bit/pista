@@ -6,7 +6,7 @@
 //   --bienvenida           opens the welcome again, even if it was already done
 // Keys: the ones saved from the overlay; in development MERLIN_KEY_GROQ and MERLIN_KEY_ANTHROPIC also work
 // (scripts/con-claves.ps1 loads them for one command).
-import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, screen, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BET_SILENCE_MS } from '../audio/segmenter';
@@ -63,6 +63,7 @@ const state: OverlayState = {
   engine: null,
   brain: 'needs-key',
   brainProblem: null,
+  answers: true,
 };
 
 const toOverlay = (e: OverlayEvent) => overlay?.webContents.send('overlay:event', e);
@@ -97,13 +98,13 @@ let hasEarKey = false;
 const warmOff = process.env.MERLIN_SIN_CONEXION_ABIERTA === '1';
 const syncWarmer = () => {
   const on = !warmOff && !state.paused;
-  warmer.keep(on && brain ? (brain.warmUrl ?? null) : null);
+  warmer.keep(on && state.answers && brain ? (brain.warmUrl ?? null) : null);
   earWarmer.keep(on && hasEarKey ? GROQ_WARM_URL : null);
 };
 
 const feed = new Feed({
-  partial: (s, t) => speculator?.partial(s, t),
-  final: (s, t) => speculator?.final(s, t),
+  partial: (s, t) => state.answers && speculator?.partial(s, t),
+  final: (s, t) => state.answers && speculator?.final(s, t),
 });
 
 function onAnswer(a: Answer | null) {
@@ -353,7 +354,7 @@ function createEngine() {
 
 function createOverlay() {
   const { x, y, width } = screen.getPrimaryDisplay().workArea;
-  const W = 400;
+  const W = 456;
   overlay = new BrowserWindow({
     ...STEALTH_OPTIONS,
     width: W,
@@ -416,6 +417,19 @@ function wireIpc() {
   ipcMain.on('overlay:hide', () => overlay?.hide());
   ipcMain.on('overlay:open-keys', () => void shell.openExternal('https://console.groq.com/keys'));
   ipcMain.on('overlay:open-brain-keys', () => void shell.openExternal('https://console.anthropic.com/settings/keys'));
+  ipcMain.on('overlay:set-answers', (_e, on: boolean) => {
+    state.answers = !!on;
+    if (state.answers && !brain) state.brain = 'needs-key';
+    log(state.answers ? 'respuestas encendidas' : 'respuestas apagadas');
+    syncWarmer();
+    pushState();
+  });
+  ipcMain.on('overlay:copy', (_e, text: string) => clipboard.writeText(String(text ?? '')));
+  ipcMain.on('overlay:show-welcome', () => {
+    if (welcome) return welcome.focus();
+    overlay?.hide();
+    createWelcome();
+  });
   ipcMain.on('welcome:ready', () => toWelcome());
   ipcMain.on('welcome:open', (_e, page: WelcomePage) => {
     const urls: Record<WelcomePage, string> = {
@@ -447,7 +461,7 @@ function createWelcome() {
     maximizable: false,
     fullscreenable: false,
     autoHideMenuBar: true,
-    backgroundColor: '#111315',
+    backgroundColor: '#f8f6f3',
     title: 'Bienvenida a Pista',
     show: false,
     webPreferences: { preload: path.join(__dirname, '../preload/welcome.js'), contextIsolation: true, sandbox: true },
