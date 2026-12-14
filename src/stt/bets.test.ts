@@ -8,7 +8,7 @@ describe('Bets', () => {
     const r = b.result(1);
     expect(r.show).toBe(true);
     r.bet!.lineId = 10;
-    expect(b.end('ellos', 2)).toEqual({ transcribe: false, removeNow: [] });
+    expect(b.end('ellos', 2)).toMatchObject({ transcribe: false, removeNow: [], stands: { jobId: 1, done: true } });
   });
 
   it('the phrase can close before the bet comes back', () => {
@@ -53,7 +53,7 @@ describe('Bets', () => {
     b.resume('ellos');
     b.place('ellos', 2);
     b.result(2).bet!.lineId = 11;
-    expect(b.end('ellos', 3)).toEqual({ transcribe: false, removeNow: [10] });
+    expect(b.end('ellos', 3)).toMatchObject({ transcribe: false, removeNow: [10], stands: { jobId: 2, done: true } });
   });
 
   it('a phrase with no bet is transcribed as before', () => {

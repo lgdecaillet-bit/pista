@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Line, OverlayApi, OverlayState } from '../../shared/ipc';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { KeyResult, Line, OverlayApi, OverlayState, ShownAnswer } from '../../shared/ipc';
 
 declare global {
   interface Window {
@@ -15,6 +15,8 @@ const INITIAL: OverlayState = {
   speaking: { yo: false, ellos: false },
   problem: null,
   engine: null,
+  brain: 'skipped',
+  brainProblem: null,
 };
 
 function clock(ms: number) {
@@ -26,6 +28,7 @@ function clock(ms: number) {
 export function App() {
   const [state, setState] = useState(INITIAL);
   const [lines, setLines] = useState<Line[]>([]);
+  const [answer, setAnswer] = useState<ShownAnswer | null>(null);
   const [now, setNow] = useState(Date.now());
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -34,6 +37,7 @@ export function App() {
     api.onEvent((e) => {
       if (e.type === 'state') setState(e.state);
       else if (e.type === 'remove') setLines((ls) => ls.filter((l) => !e.ids.includes(l.id)));
+      else if (e.type === 'answer') setAnswer(e.answer);
       else setLines((ls) => [...ls, e.line].sort((a, b) => a.start - b.start).slice(-60));
     });
     api.ready();
@@ -71,7 +75,24 @@ export function App() {
       </div>
 
       {state.needsKey ? (
-        <KeyCard problem={state.problem} />
+        <KeyCard
+          title="Conecta la transcripción"
+          tag="Groq"
+          problem={state.problem}
+          placeholder="gsk_…"
+          save={(k) => api.setKey(k)}
+          steps={[
+            <>
+              Abre{' '}
+              <a href="#" onClick={(e) => (e.preventDefault(), api.openKeys())}>
+                console.groq.com/keys
+              </a>{' '}
+              y entra con tu cuenta de Google. Es gratis.
+            </>,
+            <>Toca «Create API Key» y copia la clave.</>,
+            <>Pégala aquí. Queda cifrada en este computador.</>,
+          ]}
+        />
       ) : state.paused ? (
         <div className="ov">
           <div className="hd">
@@ -82,45 +103,110 @@ export function App() {
           </div>
         </div>
       ) : (
-        <div className="ov">
-          <div className="hd">
-            En vivo<em className="g">Transcripción</em>
+        <>
+          {state.brain === 'needs-key' ? (
+            <KeyCard
+              title="Conecta las respuestas"
+              tag="Claude"
+              problem={state.brainProblem}
+              placeholder="sk-ant-…"
+              save={(k) => api.setBrainKey(k)}
+              skip={() => api.skipBrain()}
+              steps={[
+                <>
+                  Abre{' '}
+                  <a href="#" onClick={(e) => (e.preventDefault(), api.openBrainKeys())}>
+                    console.anthropic.com
+                  </a>{' '}
+                  y crea una clave en «API Keys». Una hora de reunión cuesta unos centavos de dólar.
+                </>,
+                <>Pégala aquí. Queda cifrada en este computador.</>,
+              ]}
+            />
+          ) : (
+            state.brain === 'ready' && <AnswerCard answer={answer} problem={state.brainProblem} />
+          )}
+          <div className="ov">
+            <div className="hd">
+              En vivo<em className="g">Transcripción</em>
+            </div>
+            {state.problem && <div className="warn">{state.problem} Las frases quedan guardadas y se transcriben al volver.</div>}
+            <div className="bd lines" ref={body}>
+              {lines.length === 0 && !state.speaking.yo && !state.speaking.ellos && (
+                <p className="muted">{state.engine ? 'Cuando alguien hable, aparece aquí.' : 'Preparando el audio…'}</p>
+              )}
+              {lines.map((l) => (
+                <div className="ln" key={l.id}>
+                  <b className={l.speaker === 'yo' ? 'me' : ''}>{l.speaker === 'yo' ? 'Yo' : 'Ellos'}</b>
+                  <span>{l.text}</span>
+                </div>
+              ))}
+              {(['ellos', 'yo'] as const).map(
+                (s) =>
+                  state.speaking[s] && (
+                    <div className="ln" key={'pv-' + s}>
+                      <b className={s === 'yo' ? 'me' : ''}>{s === 'yo' ? 'Yo' : 'Ellos'}</b>
+                      <span className="pv">…</span>
+                    </div>
+                  ),
+              )}
+            </div>
+            {state.engine && <div className="ft">{state.engine}</div>}
           </div>
-          {state.problem && <div className="warn">{state.problem} Las frases quedan guardadas y se transcriben al volver.</div>}
-          <div className="bd lines" ref={body}>
-            {lines.length === 0 && !state.speaking.yo && !state.speaking.ellos && (
-              <p className="muted">{state.engine ? 'Cuando alguien hable, aparece aquí.' : 'Preparando el audio…'}</p>
-            )}
-            {lines.map((l) => (
-              <div className="ln" key={l.id}>
-                <b className={l.speaker === 'yo' ? 'me' : ''}>{l.speaker === 'yo' ? 'Yo' : 'Ellos'}</b>
-                <span>{l.text}</span>
-              </div>
-            ))}
-            {(['ellos', 'yo'] as const).map(
-              (s) =>
-                state.speaking[s] && (
-                  <div className="ln" key={'pv-' + s}>
-                    <b className={s === 'yo' ? 'me' : ''}>{s === 'yo' ? 'Yo' : 'Ellos'}</b>
-                    <span className="pv">…</span>
-                  </div>
-                ),
-            )}
-          </div>
-          {state.engine && <div className="ft">{state.engine}</div>}
-        </div>
+        </>
       )}
     </div>
   );
 }
 
-function KeyCard({ problem }: { problem: string | null }) {
+/** What to say: the first line, to read at a glance and say out loud; below it, up to two supports. */
+function AnswerCard({ answer, problem }: { answer: ShownAnswer | null; problem: string | null }) {
+  const [main, ...rest] = (answer?.text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const supports = rest.map((l) => l.replace(/^[-•]\s*/, ''));
+  return (
+    <div className={'ov answer' + (answer && !answer.settled ? ' draft' : '')}>
+      <div className="hd">
+        Qué decir<em>{answer && !answer.settled ? 'Puede cambiar' : 'Claude'}</em>
+      </div>
+      {problem && <div className="warn">{problem}</div>}
+      <div className="bd">
+        {main ? (
+          <>
+            <p className="say">
+              {main}
+              {answer?.writing && <span className="caret" />}
+            </p>
+            {supports.length > 0 && (
+              <ul className="supports">
+                {supports.map((s, i) => (
+                  <li key={i}>{s}</li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : (
+          <p className="muted">Cuando Ellos pregunten algo, aquí aparece qué responder.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function KeyCard(props: {
+  title: string;
+  tag: string;
+  problem: string | null;
+  placeholder: string;
+  steps: ReactNode[];
+  save: (key: string) => Promise<KeyResult>;
+  skip?: () => void;
+}) {
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(problem);
+  const [msg, setMsg] = useState<string | null>(props.problem);
   const save = async () => {
     setBusy(true);
-    const r = await api.setKey(value);
+    const r = await props.save(value);
     setBusy(false);
     if (r.ok) setValue('');
     else setMsg(r.message ?? 'No funcionó.');
@@ -128,19 +214,14 @@ function KeyCard({ problem }: { problem: string | null }) {
   return (
     <div className="ov">
       <div className="hd">
-        Conecta la transcripción<em>Groq</em>
+        {props.title}
+        <em>{props.tag}</em>
       </div>
       <div className="bd">
         <ol className="steps">
-          <li>
-            Abre{' '}
-            <a href="#" onClick={(e) => (e.preventDefault(), api.openKeys())}>
-              console.groq.com/keys
-            </a>{' '}
-            y entra con tu cuenta de Google. Es gratis.
-          </li>
-          <li>Toca «Create API Key» y copia la clave.</li>
-          <li>Pégala aquí. Queda cifrada en este computador.</li>
+          {props.steps.map((s, i) => (
+            <li key={i}>{s}</li>
+          ))}
         </ol>
         <form
           className="keyform"
@@ -149,10 +230,15 @@ function KeyCard({ problem }: { problem: string | null }) {
             void save();
           }}
         >
-          <input type="password" placeholder="gsk_…" value={value} onChange={(e) => setValue(e.target.value)} autoFocus spellCheck={false} />
+          <input type="password" placeholder={props.placeholder} value={value} onChange={(e) => setValue(e.target.value)} autoFocus spellCheck={false} />
           <button disabled={busy || !value.trim()}>{busy ? 'Probando…' : 'Guardar'}</button>
         </form>
         {msg && <p className="err">{msg}</p>}
+        {props.skip && (
+          <button className="link" onClick={props.skip}>
+            Ahora no: solo transcribir
+          </button>
+        )}
       </div>
     </div>
   );

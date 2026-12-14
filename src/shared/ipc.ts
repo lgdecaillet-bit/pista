@@ -27,6 +27,9 @@ export interface Line {
   ms: number;
 }
 
+/** The brain that suggests what to say: ready, waiting for its key, or turned down by the user for this session. */
+export type BrainStatus = 'ready' | 'needs-key' | 'skipped';
+
 export interface OverlayState {
   needsKey: boolean;
   paused: boolean;
@@ -34,18 +37,41 @@ export interface OverlayState {
   speaking: Record<Speaker, boolean>;
   problem: string | null;
   engine: string | null;
+  brain: BrainStatus;
+  brainProblem: string | null;
 }
 
-export type OverlayEvent = { type: 'state'; state: OverlayState } | { type: 'line'; line: Line } | { type: 'remove'; ids: number[] };
+/** The suggested answer on screen. */
+export interface ShownAnswer {
+  id: number;
+  /** What "Ellos" had said when it was requested. */
+  question: string;
+  text: string;
+  /** Text is still arriving. */
+  writing: boolean;
+  /** False while "Ellos" may still be talking: it may still change. */
+  settled: boolean;
+}
+
+export type OverlayEvent =
+  | { type: 'state'; state: OverlayState }
+  | { type: 'line'; line: Line }
+  | { type: 'remove'; ids: number[] }
+  | { type: 'answer'; answer: ShownAnswer | null };
+
+export type KeyResult = { ok: boolean; message?: string };
 
 export interface OverlayApi {
   onEvent(cb: (e: OverlayEvent) => void): void;
   ready(): void;
-  setKey(key: string): Promise<{ ok: boolean; message?: string }>;
+  setKey(key: string): Promise<KeyResult>;
+  setBrainKey(key: string): Promise<KeyResult>;
+  skipBrain(): void;
   togglePause(): void;
   hide(): void;
   resize(height: number): void;
   openKeys(): void;
+  openBrainKeys(): void;
 }
 
 export interface EngineApi {

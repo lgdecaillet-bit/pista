@@ -1,23 +1,25 @@
-// The Groq key, encrypted with the operating system (DPAPI on Windows) in the user's data folder.
-// It is never written in plain text, never logged and never sent to a window.
+// The user's keys (Groq for transcription, Anthropic for the answers), encrypted with the operating system
+// (DPAPI on Windows) in the user's data folder. Never written in plain text, never logged, never sent to a window.
 import { app, safeStorage } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const file = () => path.join(app.getPath('userData'), 'groq.key');
+export type KeyName = 'groq' | 'anthropic';
 
-export function readGroqKey(): string | null {
+const file = (name: KeyName) => path.join(app.getPath('userData'), `${name}.key`);
+
+export function readKey(name: KeyName): string | null {
   try {
-    if (!fs.existsSync(file()) || !safeStorage.isEncryptionAvailable()) return null;
-    const key = safeStorage.decryptString(fs.readFileSync(file())).trim();
+    if (!fs.existsSync(file(name)) || !safeStorage.isEncryptionAvailable()) return null;
+    const key = safeStorage.decryptString(fs.readFileSync(file(name))).trim();
     return key || null;
   } catch {
     return null;
   }
 }
 
-export function saveGroqKey(key: string): void {
+export function saveKey(name: KeyName, key: string): void {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('Este equipo no permite guardar la clave cifrada.');
-  fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(file(), safeStorage.encryptString(key.trim()));
+  fs.mkdirSync(path.dirname(file(name)), { recursive: true });
+  fs.writeFileSync(file(name), safeStorage.encryptString(key.trim()));
 }

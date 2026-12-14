@@ -37,16 +37,16 @@ export class Bets {
   }
 
   /** The phrase closed. Says whether its audio still has to be transcribed (as job `jobId`) and which lines to
-   *  remove right away. When a bet stands, its text is the phrase's text. */
-  end(speaker: Speaker, jobId: number): { transcribe: boolean; removeNow: number[] } {
+   *  remove right away. When a bet stands, its text is the phrase's text and `stands` is that bet. */
+  end(speaker: Speaker, jobId: number): { transcribe: boolean; removeNow: number[]; stands?: Bet } {
     const bet = this.open.get(speaker);
     this.open.delete(speaker);
     const stale = this.stale.get(speaker) ?? [];
     this.stale.delete(speaker);
     if (bet && !bet.off) {
-      if (bet.done) return { transcribe: false, removeNow: stale };
+      if (bet.done) return { transcribe: false, removeNow: stale, stands: bet };
       this.replacesOf.set(bet.jobId, stale);
-      return { transcribe: false, removeNow: [] };
+      return { transcribe: false, removeNow: [], stands: bet };
     }
     this.replacesOf.set(jobId, stale);
     return { transcribe: true, removeNow: [] };
