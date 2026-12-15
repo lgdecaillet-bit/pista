@@ -134,6 +134,17 @@ export class Segmenter {
     return this.active && this.enoughSpeech() ? this.close('flush') : null;
   }
 
+  /** A frame that was heard but not listened to (pause): time goes on, so the next phrases keep the meeting's clock. */
+  skip(): void {
+    this.index++;
+  }
+
+  /** A new meeting: the clock goes back to zero and whatever was open is dropped. */
+  restart(): void {
+    this.reset();
+    this.index = 0;
+  }
+
   reset(): void {
     this.active = false;
     this.frames = [];

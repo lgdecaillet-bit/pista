@@ -203,4 +203,23 @@ describe('Asker', () => {
     expect(other.calls).toHaveLength(1);
     expect(asker.suggestions.map((s) => s.id)).toEqual([1, 2]);
   });
+
+  it('a new meeting starts with no suggestions and nothing spent, and cancels the one in progress', async () => {
+    const { asker, calls, lists } = setup();
+    const first = asker.ask(ELLOS);
+    await flush();
+    calls[0].say('Pregunta: —\nAlgo.');
+    await calls[0].done();
+    await first;
+    const second = asker.ask(ELLOS);
+    await flush();
+    expect(asker.stats.calls).toBe(2);
+    asker.reset();
+    expect(calls[1].aborted()).toBe(true);
+    expect(await second).toBeNull();
+    expect(asker.suggestions).toEqual([]);
+    expect(lists.at(-1)).toEqual([]);
+    expect(asker.stats).toEqual({ calls: 0, unmeasured: 0, usage: { input: 0, cachedInput: 0, cacheWrite: 0, output: 0 } });
+    expect(asker.costUsd).toBe(0);
+  });
 });

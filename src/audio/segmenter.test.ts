@@ -113,4 +113,13 @@ describe('Segmenter', () => {
   it('«Sugerir» does nothing when nobody is talking', () => {
     expect(new Segmenter().cut()).toBeNull();
   });
+
+  it('in pause the clock goes on, and a new meeting puts it back at zero', () => {
+    const s = new Segmenter();
+    for (let i = 0; i < 100; i++) s.skip(); // 3.2 s in pause
+    expect(s.push(frame(), 0.9)).toEqual({ type: 'start', start: 3.2 });
+    s.restart();
+    expect(s.speaking).toBe(false);
+    expect(s.push(frame(), 0.9)).toEqual({ type: 'start', start: 0 });
+  });
 });

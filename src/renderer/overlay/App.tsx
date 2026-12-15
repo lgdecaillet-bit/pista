@@ -1,8 +1,9 @@
 // The overlay, on the design of the approved mockups (entries 61, 62 and 89 of the bitácora): a bar with the sphere,
-// the clock, «Sugerir», Pause and Hide; under it, the suggestion card and the transcript. The sphere opens a small
-// settings view. «Sugerir» asks only when pressed (entry 80).
+// the clock, «Sugerir», ▶/Pause and Hide; under it, the suggestion card and the transcript. The sphere opens a small
+// settings view. «Sugerir» asks only when pressed (entry 80). Pista opens with no meeting: ▶ starts it and
+// «Terminar», at the foot, ends it after asking (entry 81).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { KeyResult, Line, OverlayApi, OverlayState, Speaker, Suggestion } from '../../shared/ipc';
+import type { KeyResult, Line, OverlayApi, OverlayState, SavedMeeting, Speaker, Suggestion } from '../../shared/ipc';
 
 declare global {
   interface Window {
@@ -13,8 +14,11 @@ const api = window.overlay;
 
 const INITIAL: OverlayState = {
   needsKey: false,
+  meeting: null,
   paused: false,
-  startedAt: Date.now(),
+  ending: false,
+  saved: null,
+  storeProblem: null,
   speaking: { yo: false, ellos: false },
   problem: null,
   groqLimit: false,
@@ -30,6 +34,7 @@ function clock(ms: number) {
   return (h ? `${h}:${String(m).padStart(2, '0')}` : String(m)) + ':' + String(r).padStart(2, '0');
 }
 const who = (s: Speaker) => (s === 'yo' ? 'Yo' : 'Ellos');
+const hhmm = (at: number) => new Date(at).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false });
 
 export function App() {
   const [state, setState] = useState(INITIAL);
@@ -41,6 +46,11 @@ export function App() {
   /** Which key the settings open on, when a notice sends the user there. */
   const [settingsKey, setSettingsKey] = useState<KeyName | null>(null);
   const [now, setNow] = useState(Date.now());
+  /** «Terminar» was pressed once: the foot asks to confirm. */
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  /** «Sugerir» was pressed before ▶: a short notice says why nothing happens (entry 93). */
+  const [needMeeting, setNeedMeeting] = useState(false);
+  const needTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
 
@@ -58,11 +68,20 @@ export function App() {
         });
       } else if (e.type === 'suggestion') setSuggestions((ls) => ls.map((x) => (x.id === e.suggestion.id ? e.suggestion : x)));
       else if (e.type === 'open-live') setSettings(false);
-      else setLines((ls) => [...ls, e.line].sort((a, b) => a.start - b.start).slice(-60));
+      else if (e.type === 'reset') {
+        setLines([]);
+        setSuggestions([]);
+        setViewing(null);
+        setConfirmEnd(false);
+      } else if (e.type === 'need-meeting') {
+        setNeedMeeting(true);
+        clearTimeout(needTimer.current);
+        needTimer.current = setTimeout(() => setNeedMeeting(false), 3500);
+      } else if (e.type === 'line') setLines((ls) => [...ls, e.line].sort((a, b) => a.start - b.start).slice(-60));
     });
     api.ready();
     const t = setInterval(() => setNow(Date.now()), 1000);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setSettings(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (setSettings(false), setConfirmEnd(false));
     window.addEventListener('keydown', esc);
     return () => (clearInterval(t), window.removeEventListener('keydown', esc));
   }, []);
@@ -80,14 +99,21 @@ export function App() {
     body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' });
   }, [lines, state.speaking]);
 
-  const live = !state.paused && !state.needsKey;
-  const status = state.needsKey ? 'Falta la clave' : state.paused ? 'En pausa' : 'Escuchando';
+  const meeting = state.meeting;
+  // The confirmation only makes sense while there is a meeting to end.
+  useEffect(() => {
+    if (!meeting) setConfirmEnd(false);
+    else setNeedMeeting(false);
+  }, [meeting]);
+
+  const live = !!meeting && !state.paused && !state.needsKey;
+  const status = state.needsKey ? 'Falta la clave' : !meeting ? 'Sin reunión' : state.paused ? 'En pausa' : 'Escuchando';
   const talking: Speaker | null = state.speaking.ellos ? 'ellos' : state.speaking.yo ? 'yo' : null;
   const shown = suggestions.find((x) => x.id === viewing) ?? null;
   const thinking = suggestions.some((x) => x.writing);
 
   return (
-    <div className={'stack' + (live ? ' live' : '') + (state.paused ? ' is-paused' : '')} ref={root}>
+    <div className={'stack' + (live ? ' live' : '')} ref={root}>
       <div className="bar glass" role="toolbar" aria-label="Pista">
         <button
           className="sphere-btn"
@@ -102,26 +128,20 @@ export function App() {
         <span className="grow" />
         <span className="rec" title={status}>
           <i />
-          {clock(now - state.startedAt)}
+          {clock(meeting ? now - meeting.startedAt : 0)}
         </span>
         <button
           className={'sug-btn' + (thinking ? ' busy' : '')}
-          title="Sugerir · Ctrl Alt Enter"
-          aria-label="Sugerir qué decir"
+          // Not `disabled`: pressing it still says why it is off.
+          aria-disabled={!meeting}
+          title={meeting ? 'Sugerir · Ctrl Alt Enter' : 'Primero empieza la reunión con ▶'}
+          aria-label={meeting ? 'Sugerir qué decir' : 'Sugerir: primero empieza la reunión'}
           onClick={() => api.suggest()}
         >
           <SparkIcon />
           Sugerir
         </button>
-        <button
-          className="icon-btn pause-btn"
-          aria-pressed={state.paused}
-          aria-label={state.paused ? 'Seguir' : 'Pausar'}
-          title={(state.paused ? 'Seguir' : 'Pausar') + ' · Ctrl Alt M'}
-          onClick={() => api.togglePause()}
-        >
-          {state.paused ? <PlayIcon /> : <PauseIcon />}
-        </button>
+        <PlayButton meeting={!!meeting} paused={state.paused} disabled={state.ending} />
         <button className="icon-btn ghost" aria-label="Ocultar" title="Ocultar · Ctrl Alt H" onClick={() => api.hide()}>
           <HideIcon />
         </button>
@@ -147,7 +167,18 @@ export function App() {
           />
         ) : (
           <>
-            {state.paused && (
+            {state.storeProblem && (
+              <p className="notice warn">
+                <b>{state.storeProblem}</b>
+              </p>
+            )}
+            {!meeting && state.saved && <SavedCard m={state.saved} />}
+            {!meeting && needMeeting && (
+              <p className="notice">
+                <b>Primero empieza la reunión con ▶.</b> Sin reunión, Pista no escucha y no tiene qué leer.
+              </p>
+            )}
+            {meeting && state.paused && (
               <p className="notice">
                 <b>En pausa.</b> Pista no escucha ni transcribe; «Sugerir» usa lo que ya se oyó. Vuelve con <kbd>Ctrl</kbd>
                 <kbd>Alt</kbd>
@@ -165,7 +196,7 @@ export function App() {
                 )}
               </div>
             )}
-            {state.askKey && state.brain !== 'ready' ? (
+            {!meeting ? null : state.askKey && state.brain !== 'ready' ? (
               <KeyCard
                 title="Para sugerir, conecta Claude"
                 lead="Claude escribe qué responder. Se paga por uso: cada sugerencia cuesta menos de un centavo de dólar."
@@ -187,7 +218,7 @@ export function App() {
                 s={shown}
                 index={suggestions.indexOf(shown)}
                 total={suggestions.length}
-                startedAt={state.startedAt}
+                startedAt={meeting?.startedAt ?? shown.at}
                 go={(i) => setViewing(suggestions[i]?.id ?? null)}
                 close={() => setViewing(null)}
               />
@@ -201,6 +232,15 @@ export function App() {
                 </p>
               )
             )}
+            {!meeting ? (
+              <div className="idle">
+                <button className="big-play" aria-label="Empezar reunión" title="Empezar reunión · Ctrl Alt M" onClick={() => api.togglePause()}>
+                  <PlayIcon size={18} />
+                </button>
+                <b>Pulsa ▶ cuando empiece la reunión</b>
+                <p>Hasta entonces, Pista no escucha ni envía nada.</p>
+              </div>
+            ) : (
             <div className="lines" ref={body} aria-live="polite">
               {lines.length === 0 && !talking && (
                 <div className="empty-state">
@@ -239,31 +279,89 @@ export function App() {
                   ),
               )}
             </div>
+            )}
           </>
         )}
 
-        {!settings && (
-          <div className="foot">
-            <span className={'speaking' + (talking ? ' on' : '') + (talking === 'yo' ? ' me' : '')}>
-              <i />
-              {state.needsKey
-                ? 'Sin transcripción'
-                : state.paused
-                  ? 'En pausa'
-                  : talking === 'yo'
-                    ? 'Hablas tú'
-                    : talking === 'ellos'
-                      ? 'Hablan ellos'
-                      : 'Escuchando'}
-            </span>
-            <span className="grow" />
-            <span className="private" title="La ventanita no aparece al compartir pantalla ni en grabaciones">
-              <LockIcon />
-              Solo tú la ves
-            </span>
-          </div>
-        )}
+        {!settings &&
+          (meeting && confirmEnd && !state.ending ? (
+            <div className="foot confirm" role="alertdialog" aria-label="Terminar la reunión">
+              <span className="ask">¿Terminar la reunión? Queda guardada en este computador.</span>
+              <span className="grow" />
+              <button className="btn outline sm" onClick={() => setConfirmEnd(false)}>
+                Seguir
+              </button>
+              <button className="btn orange sm" autoFocus onClick={() => (setConfirmEnd(false), api.endMeeting())}>
+                Terminar
+              </button>
+            </div>
+          ) : (
+            <div className="foot">
+              <span className={'speaking' + (talking && live ? ' on' : '') + (talking === 'yo' ? ' me' : '')}>
+                <i />
+                {!meeting
+                  ? 'Sin reunión'
+                  : state.ending
+                    ? 'Guardando la reunión…'
+                    : state.needsKey
+                      ? 'Sin transcripción'
+                      : state.paused
+                        ? 'En pausa'
+                        : talking === 'yo'
+                          ? 'Hablas tú'
+                          : talking === 'ellos'
+                            ? 'Hablan ellos'
+                            : 'Escuchando'}
+              </span>
+              <span className="grow" />
+              <span className="private" title="La ventanita no aparece al compartir pantalla ni en grabaciones">
+                <LockIcon />
+                Solo tú la ves
+              </span>
+              {meeting && (
+                <button className="btn outline sm" disabled={state.ending} onClick={() => setConfirmEnd(true)}>
+                  Terminar
+                </button>
+              )}
+            </div>
+          ))}
       </section>
+    </div>
+  );
+}
+
+/** ▶ with no meeting (starts it, orange), Pause during the meeting, ▶ again while paused (entry 81). */
+function PlayButton({ meeting, paused, disabled }: { meeting: boolean; paused: boolean; disabled: boolean }) {
+  const label = !meeting ? 'Empezar reunión' : paused ? 'Seguir' : 'Pausar';
+  return (
+    <button
+      className={'icon-btn pause-btn' + (!meeting || paused ? ' go' : '')}
+      aria-pressed={meeting ? paused : undefined}
+      aria-label={label}
+      title={label + ' · Ctrl Alt M'}
+      disabled={disabled}
+      onClick={() => api.togglePause()}
+    >
+      {!meeting || paused ? <PlayIcon /> : <PauseIcon />}
+    </button>
+  );
+}
+
+/** «Reunión guardada»: what was just saved. The brief (Phase 9) and «Abrir en la Central» (Phase 8) go in its
+ *  bottom row, where it now says where the meeting is kept. */
+function SavedCard({ m }: { m: SavedMeeting }) {
+  const minutes = Math.max(1, Math.round((m.endedAt - m.startedAt) / 60000));
+  return (
+    <div className="saved" aria-live="polite">
+      <span className="kicker">Reunión guardada</span>
+      <p className="t">{m.title}</p>
+      <p className="m">
+        {hhmm(m.startedAt)}–{hhmm(m.endedAt)} · {minutes} min · {m.lines} {m.lines === 1 ? 'frase' : 'frases'} · {m.suggestions}{' '}
+        {m.suggestions === 1 ? 'sugerencia' : 'sugerencias'}
+      </p>
+      <div className="row-a">
+        <span className="ok">Guardada solo en este computador</span>
+      </div>
     </div>
   );
 }
@@ -557,7 +655,7 @@ function Settings({ state, editFirst, close }: { state: OverlayState; editFirst:
           </span>
         </div>
         <div className="kbd-row">
-          Pausar o seguir escuchando
+          Empezar la reunión, pausar o seguir
           <span>
             <kbd>Ctrl</kbd>
             <kbd>Alt</kbd>
@@ -576,7 +674,11 @@ function Settings({ state, editFirst, close }: { state: OverlayState; editFirst:
           <State ok text="Siempre" />
         </div>
         <div className="kbd-row">
-          En pausa no se escucha ni se transcribe
+          Sin reunión o en pausa no se escucha ni se transcribe
+          <State ok text="Siempre" />
+        </div>
+        <div className="kbd-row">
+          Las reuniones se guardan solo en este computador
           <State ok text="Siempre" />
         </div>
       </div>
@@ -711,9 +813,9 @@ function PauseIcon() {
     </svg>
   );
 }
-function PlayIcon() {
+function PlayIcon({ size = 12 }: { size?: number }) {
   return (
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style={{ marginLeft: 1 }}>
+    <svg width={size} height={size} viewBox="0 0 12 12" aria-hidden="true" style={{ marginLeft: 1 }}>
       <path d="M3.5 2.2v7.6a.6.6 0 0 0 .9.5l6-3.8a.6.6 0 0 0 0-1l-6-3.8a.6.6 0 0 0-.9.5Z" fill="currentColor" />
     </svg>
   );

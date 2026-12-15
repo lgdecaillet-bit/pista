@@ -46,6 +46,8 @@ export class Asker {
   private list: Suggestion[] = [];
   private current: Pending | null = null;
   private nextId = 1;
+  /** Goes up with each reset(): a request of an earlier meeting does not count in the new one. */
+  private generation = 0;
 
   /** What the meeting has spent so far. Requests cancelled before the AI reported usage count as unmeasured. */
   readonly stats = { calls: 0, unmeasured: 0, usage: { ...NO_USAGE } as Usage };
@@ -91,6 +93,7 @@ export class Asker {
       error: null,
     };
     const p: Pending = { s, raw: '', abort: new AbortController() };
+    const gen = this.generation;
     this.current = p;
     this.list.push(s);
     this.events.onList(this.suggestions);
@@ -110,7 +113,7 @@ export class Asker {
         },
         (delta) => this.onText(p, delta),
       );
-      this.count(usage);
+      if (gen === this.generation) this.count(usage);
       if (p.abort.signal.aborted) return null;
       this.read(p, true);
       s.writing = false;
@@ -119,7 +122,7 @@ export class Asker {
       return { ...s };
     } catch (error) {
       if (p.abort.signal.aborted) {
-        this.stats.unmeasured++;
+        if (gen === this.generation) this.stats.unmeasured++;
         return null;
       }
       this.stats.unmeasured++;
@@ -136,6 +139,17 @@ export class Asker {
   setBrain(brain: Brain): void {
     this.stop();
     this.brain = brain;
+  }
+
+  /** A new meeting (or the end of one): no suggestions and nothing spent. The one in progress is cancelled. */
+  reset(): void {
+    this.generation++;
+    this.cancelCurrent();
+    this.list = [];
+    this.stats.calls = 0;
+    this.stats.unmeasured = 0;
+    this.stats.usage = { ...NO_USAGE };
+    this.events.onList([]);
   }
 
   /** Cancels the suggestion in progress, if any. The finished ones stay. */

@@ -8,6 +8,7 @@ const api: OverlayApi = {
   setBrainKey: (key) => ipcRenderer.invoke('overlay:set-brain-key', key),
   skipBrain: () => ipcRenderer.send('overlay:skip-brain'),
   togglePause: () => ipcRenderer.send('overlay:toggle-pause'),
+  endMeeting: () => ipcRenderer.send('overlay:end-meeting'),
   hide: () => ipcRenderer.send('overlay:hide'),
   resize: (h) => ipcRenderer.send('overlay:resize', h),
   openKeys: () => ipcRenderer.send('overlay:open-keys'),

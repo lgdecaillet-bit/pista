@@ -310,7 +310,10 @@ function Listo({ skipped }: { skipped: boolean }) {
   return (
     <>
       <h1>Todo listo</h1>
-      <p className="lead">Cuando empiece tu reunión, Pista ya está escuchando. Su ventanita aparece arriba a la derecha.</p>
+      <p className="lead">
+        Cuando empiece tu reunión, pulsa <b>▶</b> en la ventanita, arriba a la derecha. Hasta entonces, Pista no escucha ni
+        envía nada.
+      </p>
       <div className="keys">
         <div className="kr wglass">
           <span>
@@ -322,7 +325,7 @@ function Listo({ skipped }: { skipped: boolean }) {
           <span>
             <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd>
           </span>
-          <span>Pausa o sigue escuchando. En pausa no se envía nada.</span>
+          <span>Empieza la reunión, y después la pausa o la sigue. Sin reunión o en pausa no se envía nada.</span>
         </div>
       </div>
       <p className="note">Para moverla, arrastra su barra. La esfera abre los ajustes.</p>

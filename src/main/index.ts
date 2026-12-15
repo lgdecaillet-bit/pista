@@ -3,9 +3,14 @@
 //   --test-audio=<folder>  plays <folder>/yo.wav and <folder>/ellos.wav instead of the microphone and the call
 //   --exit-after-test      prints a summary and quits when the test audio ends
 //   --sugerir-en=12,30,48  with --test-audio: presses «Sugerir» at those seconds of the test audio
+//   --reunion              with --test-audio: the meeting is saved in <folder>/pista-prueba.db (new each run),
+//                          not in the user's base; without it, in memory. In the test mode the meeting starts by itself.
+//   --terminar-en=40       with --test-audio: «Terminar» at that second, and a new meeting 2 s later
+//   --salir-en=70          with --test-audio: quits Pista at that second, with the meeting open
 //   --capturable           development only: lets screenshots see the overlay (for documentation)
 //   --bienvenida           opens the welcome again, even if it was already done
-//   --al-iniciar           Windows opened it at sign-in: starts hidden and paused (tray.ts)
+//   --al-iniciar           Windows opened it at sign-in: starts hidden, with no meeting (tray.ts)
+// Pista opens with no meeting and hears nothing until ▶ (entry 81). Each meeting is saved in %APPDATA%\pista\pista.db.
 // Keys: the ones saved from the overlay; in development PISTA_KEY_GROQ and PISTA_KEY_ANTHROPIC also work
 // (scripts/con-claves.ps1 loads them for one command).
 import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, screen, session, shell } from 'electron';
@@ -23,12 +28,14 @@ import { cleanTranscript } from '../stt/filters';
 import { checkGroqKey, GROQ_WARM_URL, GroqError, transcribeGroq } from '../stt/groq';
 import { words } from '../stt/text';
 import { Transcriber } from '../stt/transcriber';
+import { Store } from '../store/store';
 import type {
   EngineCommand,
   EngineConfig,
   EngineEvent,
   KeyResult,
   Line,
+  MeetingNow,
   OverlayEvent,
   OverlayState,
   Speaker,
@@ -49,6 +56,13 @@ const suggestAt = (arg('sugerir-en') ?? '')
   .filter(Boolean)
   .map(Number)
   .filter((n) => Number.isFinite(n) && n >= 0);
+const meetingTest = !!testDir && process.argv.includes('--reunion');
+const testSecond = (k: string) => {
+  const n = Number(arg(k));
+  return testDir && Number.isFinite(n) && n > 0 ? n : null;
+};
+const endAt = testSecond('terminar-en');
+const quitAt = testSecond('salir-en');
 const capturable = process.argv.includes('--capturable') && !app.isPackaged;
 /** Opened by Windows at sign-in: nothing shows and nothing is heard until the user asks (entry 70). */
 let startHidden = process.argv.includes(STARTUP_ARG);
@@ -91,8 +105,11 @@ const silenceOf = new Map<number, number>();
 const bets = new Bets();
 const state: OverlayState = {
   needsKey: true,
-  paused: startHidden,
-  startedAt: Date.now(),
+  meeting: null,
+  paused: false,
+  ending: false,
+  saved: null,
+  storeProblem: null,
   speaking: { yo: false, ellos: false },
   problem: null,
   groqLimit: false,
@@ -117,6 +134,146 @@ const pushState = () => {
   toWelcome();
 };
 
+// ---- The meeting and where it is kept (entry 81 of the bitácora). ----
+let store: Store | null = null;
+/** Line of the overlay → its row in the base, to delete it if it turns out to be an echo or a replaced bet. */
+const rowOf = new Map<number, number>();
+/** Transcription job → the meeting it was heard in: a late result of an ended meeting is not shown in the next one. */
+const meetingOf = new Map<number, number>();
+/** What the meeting had spent when the last suggestion was saved, to save each one with its own cost. */
+let spentSaved = 0;
+
+function openStore() {
+  const file = !testDir ? path.join(app.getPath('userData'), 'pista.db') : meetingTest ? path.join(testDir, 'pista-prueba.db') : ':memory:';
+  if (meetingTest) for (const f of [file, `${file}-wal`, `${file}-shm`]) fs.rmSync(f, { force: true });
+  try {
+    store = new Store(file);
+    const closed = store.endOrphans();
+    if (closed) log(`${closed} reunión(es) que quedaron abiertas se cerraron en su última frase`);
+    log('reuniones en', file);
+  } catch (err) {
+    // Pista still works, but nothing is saved: the overlay says so.
+    log('no pude abrir la base de reuniones:', (err as Error).message);
+    store = new Store(':memory:');
+    state.storeProblem = 'No pude abrir la base de reuniones: esta vez no se guardan.';
+  }
+}
+
+/** A write to the base that fails must not stop the meeting: it is logged and the overlay warns. */
+function save<T>(what: string, fn: (s: Store) => T): T | null {
+  if (!store) return null;
+  try {
+    return fn(store);
+  } catch (err) {
+    log(`no pude guardar ${what}:`, (err as Error).message);
+    if (!state.storeProblem) {
+      state.storeProblem = 'No pude guardar parte de la reunión en este computador.';
+      pushState();
+    }
+    return null;
+  }
+}
+
+/** Pista hears the meeting: there is one and it is not paused. While «Terminar» saves the last phrase it still
+ *  listens, so that phrase can be closed and transcribed. */
+const listening = () => !!state.meeting && !state.paused;
+/** What the engine was last told; it starts listening until the first command. */
+let engineOn = true;
+
+/** Tells the engine whether to listen: during the meeting without pause, and while the welcome is open (for its
+ *  meters; main drops its phrases). Everything that hangs on that follows: the open connections and the tray. */
+function syncListening() {
+  // While «Terminar» waits for the last transcriptions nothing new is heard.
+  const on = !!welcome || (listening() && !state.ending);
+  if (on !== engineOn) {
+    engineOn = on;
+    command(on ? 'resume' : 'pause');
+    if (!on) {
+      state.speaking = { yo: false, ellos: false };
+      bets.clear();
+      // The engine drops the phrase in progress: nothing to wait for.
+      flushed?.([]);
+      flushed = null;
+      ellosPhrase?.();
+      ellosPhrase = null;
+    }
+  }
+  syncWarmer();
+  pushState();
+  refreshTray();
+}
+
+/** The transcript and the suggestions start empty, for a new meeting or after one ends. */
+function clearMeetingView() {
+  lines.length = 0;
+  rowOf.clear();
+  bets.clear();
+  asker?.reset();
+  spentSaved = 0;
+  toOverlay({ type: 'reset' });
+}
+
+/** ▶ with no meeting, or Ctrl+Alt+M. */
+function startMeeting() {
+  if (state.meeting) return;
+  const startedAt = Date.now();
+  const m = save('la reunión', (s) => s.startMeeting({ startedAt }));
+  // Even if the base failed, the meeting goes on: it is only not saved.
+  const meeting: MeetingNow = m ? { id: m.id, title: m.title, startedAt } : { id: -startedAt, title: 'Reunión', startedAt };
+  state.meeting = meeting;
+  state.paused = false;
+  state.saved = null;
+  state.askKey = false;
+  suggestAfterKey = false;
+  clearMeetingView();
+  // The phrases count their seconds from here, like the clock of the bar.
+  command('restart');
+  log(`reunión ${meeting.id} empezada: ${meeting.title}`);
+  syncListening();
+}
+
+/** «Terminar» (confirmed in the panel), the tray, or quitting Pista. The phrase in progress is transcribed and saved
+ *  first, up to FLUSH_WAIT_MS; then the meeting closes with the time it was asked to end. */
+/** How long «Terminar» waits for the transcriptions still on their way; quitting Pista waits less. */
+const END_WAIT_MS = 9000;
+const END_WAIT_QUIT_MS = 3000;
+let endingNow: Promise<void> | null = null;
+function endMeeting(): Promise<void> {
+  // Asked twice (the panel and quitting at once): both wait for the same close.
+  endingNow ??= closeMeeting().finally(() => (endingNow = null));
+  return endingNow;
+}
+async function closeMeeting(): Promise<void> {
+  const m = state.meeting;
+  if (!m) return;
+  const endedAt = Date.now();
+  state.ending = true;
+  pushState();
+  // The phrase in progress is closed and goes out to be transcribed; then Pista stops hearing and waits for what is
+  // still queued, so it is saved. Whatever Groq returns later (no network, its free limit) still goes to this
+  // meeting in the base: see the transcriber's onResult.
+  await catchUp();
+  syncListening();
+  await Promise.race([transcriber.idle(), new Promise((r) => setTimeout(r, quitting ? END_WAIT_QUIT_MS : END_WAIT_MS))]);
+  save('el fin de la reunión', (s) => s.endMeeting(m.id, endedAt));
+  const counts = save('el resumen', (s) => s.counts(m.id)) ?? { lines: lines.length, suggestions: asker?.suggestions.length ?? 0 };
+  state.saved = { ...m, endedAt, ...counts };
+  state.meeting = null;
+  state.paused = false;
+  state.ending = false;
+  clearMeetingView();
+  log(`reunión ${m.id} terminada: ${counts.lines} frases y ${counts.suggestions} sugerencias, ${Math.round((endedAt - m.startedAt) / 1000)} s`);
+  syncListening();
+}
+
+/** ▶ in the bar, Ctrl+Alt+M and the tray: starts the meeting, or pauses and resumes it. */
+function playPause() {
+  // During the welcome its phrases are dropped: a meeting there would be silent.
+  if (welcome) return;
+  if (!state.meeting) startMeeting();
+  else if (!state.ending) setPaused(!state.paused);
+}
+
 // ---- The brain: what to say, thought when the user presses «Sugerir» (entry 80 of the bitácora). ----
 let brain: Brain | null = null;
 let asker: Asker | null = null;
@@ -132,7 +289,7 @@ const earWarmer = new Warmer();
 let hasEarKey = false;
 const warmOff = process.env.PISTA_SIN_CONEXION_ABIERTA === '1';
 const syncWarmer = () => {
-  const on = !warmOff && !state.paused;
+  const on = !warmOff && listening();
   warmer.keep(on && brain ? (brain.warmUrl ?? null) : null);
   earWarmer.keep(on && hasEarKey ? GROQ_WARM_URL : null);
 };
@@ -147,7 +304,17 @@ function useBrainKey(k: string | null) {
     else asker = new Asker(brain, {
       onSuggestion: (s) => {
         toOverlay({ type: 'suggestion', suggestion: s });
-        if (!s.writing && !s.error) log(`sugerencia completa: ${s.question ? `«${s.question}» → ` : ''}${s.text.replace(/\s*\n\s*/g, ' / ')}`);
+        if (s.writing || s.error) return;
+        log(`sugerencia completa: ${s.question ? `«${s.question}» → ` : ''}${s.text.replace(/\s*\n\s*/g, ' / ')}`);
+        const m = state.meeting;
+        if (!m || !asker) return;
+        // Its own cost: what the meeting spent since the last one saved. A press cancelled after the AI reported its
+        // usage counts in the next one; with Anthropic a cancelled stream usually reports nothing and stays unmeasured.
+        const spent = asker.costUsd;
+        save('la sugerencia', (st) =>
+          st.addSuggestion(m.id, { at: s.at, question: s.question ?? '', text: s.text, model: s.model, costUsd: Math.max(0, spent - spentSaved) }),
+        );
+        spentSaved = spent;
       },
       onList: (list) => toOverlay({ type: 'suggestions', list }),
       onProblem: (e: BrainError) => {
@@ -183,7 +350,7 @@ let ellosPhrase: (() => void) | null = null;
  *  had just started a phrase, it stays open and the wait includes its bet or its end. */
 async function catchUp(): Promise<void> {
   const ack =
-    state.paused || !engine
+    !listening() || !engine
       ? Promise.resolve<Speaker[]>([])
       : new Promise<Speaker[]>((r) => {
           flushed?.([]);
@@ -199,9 +366,17 @@ async function catchUp(): Promise<void> {
 
 /** «Sugerir»: the button, Ctrl+Alt+Enter or the test mode. `onWait` gets how long the transcription took to catch up.
  *  Resolves with the finished suggestion; null without the key or when a newer press cancelled it. */
-async function suggest(onWait?: (ms: number) => void): Promise<Suggestion | null> {
+async function suggest(from: string, onWait?: (ms: number) => void): Promise<Suggestion | null> {
+  log(`sugerir (${from})`);
   if (overlay && !overlay.isVisible() && !welcome) void fadeIn(overlay);
   toOverlay({ type: 'open-live' });
+  // Before ▶ there is nothing to read: «Sugerir» is off and says why (entry 93).
+  if (state.ending) return null;
+  if (!state.meeting) {
+    toOverlay({ type: 'need-meeting' });
+    log('sugerir: no hay reunión');
+    return null;
+  }
   if (!asker || !brain) {
     suggestAfterKey = true;
     state.askKey = true;
@@ -228,6 +403,10 @@ const transcriber = new Transcriber(null, {
     const prompt = promptOf.get(job.id) ?? '';
     promptOf.delete(job.id);
     const verdict = bets.result(job.id);
+    const heardIn = meetingOf.get(job.id);
+    meetingOf.delete(job.id);
+    const m = state.meeting;
+    if (!m || heardIn !== m.id) return keepLate(heardIn, job, text, verdict.show);
     if (!verdict.show) return log(`(apuesta descartada: volvieron a hablar) ${job.speaker} ${job.start.toFixed(1)}s «${text.trim()}»`);
     const nothing = (why: string) => log(why);
     const clean = cleanTranscript(text);
@@ -238,10 +417,13 @@ const transcriber = new Transcriber(null, {
     const late = echoesOf(line, lines);
     if (late.length) {
       for (const l of late) { lines.splice(lines.indexOf(l), 1); log(`(eco retirado) yo ${l.start.toFixed(1)}s «${l.text}»`); }
+      forget(late.map((l) => l.id));
       toOverlay({ type: 'remove', ids: late.map((l) => l.id) });
     }
     removeLines(verdict.replaces);
     lines.push(line);
+    const row = save('la frase', (st) => st.addLine(m.id, line));
+    if (row !== null) rowOf.set(line.id, row);
     if (verdict.bet) verdict.bet.lineId = line.id;
     const how = verdict.bet ? 'apuesta, ' : '';
     log(`${job.speaker === 'yo' ? 'Yo   ' : 'Ellos'} ${job.start.toFixed(1)}–${job.end.toFixed(1)}s (${how}groq ${ms} ms, visible ${silence + waited} ms tras callar): ${clean}`);
@@ -260,7 +442,31 @@ function removeLines(ids: number[]) {
   const gone = lines.filter((l) => ids.includes(l.id));
   if (!gone.length) return;
   for (const l of gone) { lines.splice(lines.indexOf(l), 1); log(`(reemplazada) ${l.speaker} ${l.start.toFixed(1)}s «${l.text}»`); }
+  forget(gone.map((l) => l.id));
   toOverlay({ type: 'remove', ids: gone.map((l) => l.id) });
+}
+
+/** A transcription of a meeting that already ended (Groq was slow, out of network or at its free limit): it is not
+ *  shown, but it is saved in its own meeting, as the overlay promises («se transcriben al volver»). */
+function keepLate(heardIn: number | undefined, job: { speaker: Speaker; start: number; end: number }, text: string, show: boolean) {
+  const clean = cleanTranscript(text);
+  if (heardIn === undefined || heardIn < 0 || !show || !clean) return log(`(llegó tarde, descartada) ${job.speaker} ${job.start.toFixed(1)}s «${text.trim()}»`);
+  save('la frase tardía', (st) => st.addLine(heardIn, { speaker: job.speaker, start: job.start, end: job.end, text: clean }));
+  if (state.saved?.id === heardIn) {
+    state.saved = { ...state.saved, lines: state.saved.lines + 1 };
+    pushState();
+  }
+  log(`(llegó tarde, guardada en la reunión ${heardIn}) ${job.speaker} ${job.start.toFixed(1)}s «${clean}»`);
+}
+
+/** Lines that leave the overlay leave the base too. */
+function forget(ids: number[]) {
+  const rows = ids.flatMap((id) => {
+    const row = rowOf.get(id);
+    rowOf.delete(id);
+    return row === undefined ? [] : [row];
+  });
+  save('el borrado de frases', (st) => st.removeLines(rows));
 }
 
 /** On noise Whisper sometimes just returns the context it was given: more words than fit in the audio.
@@ -304,12 +510,25 @@ function onEngine(e: EngineEvent) {
       break;
     case 'ready':
       state.engine = e.mode === 'test' ? 'Audio de prueba' : `${e.mic ?? 'micrófono'} + audio del computador`;
-      state.startedAt = Date.now();
       log('motor listo:', state.engine);
-      if (state.paused) command('pause');
-      pushState();
+      // The engine starts listening: from here on it does only when there is a meeting (or the welcome is open).
+      engineOn = true;
+      if (e.mode === 'test') startMeeting();
+      else syncListening();
       // The test audio starts 0.2 s after 'ready' (engine/main.ts).
-      if (e.mode === 'test') for (const at of suggestAt) setTimeout(() => void pressForTest(at), at * 1000 + 200);
+      if (e.mode === 'test') {
+        for (const at of suggestAt) setTimeout(() => void pressForTest(at), at * 1000 + 200);
+        if (endAt)
+          setTimeout(() => {
+            log(`terminar (prueba) a los ${endAt} s`);
+            void endMeeting().then(() => setTimeout(startMeeting, 2000));
+          }, endAt * 1000 + 200);
+        if (quitAt)
+          setTimeout(() => {
+            log(`salir (prueba) a los ${quitAt} s, con la reunión abierta`);
+            app.quit();
+          }, quitAt * 1000 + 200);
+      }
       break;
     case 'flushed':
       flushed?.(e.open);
@@ -320,8 +539,9 @@ function onEngine(e: EngineEvent) {
       pushState();
       break;
     case 'bet': {
-      if (state.paused) return;
+      if (!listening()) return;
       const id = ++jobId;
+      meetingOf.set(id, state.meeting!.id);
       arrivedAt.set(id, Date.now());
       silenceOf.set(id, BET_SILENCE_MS);
       bets.place(e.speaker, id);
@@ -333,7 +553,7 @@ function onEngine(e: EngineEvent) {
       bets.resume(e.speaker);
       break;
     case 'segment': {
-      if (state.paused) return;
+      if (!listening()) return;
       const id = ++jobId;
       const { transcribe, removeNow } = bets.end(e.speaker, id);
       removeLines(removeNow);
@@ -341,6 +561,7 @@ function onEngine(e: EngineEvent) {
         if (e.speaker === 'ellos') phraseOut();
         break;
       }
+      meetingOf.set(id, state.meeting!.id);
       arrivedAt.set(id, Date.now());
       silenceOf.set(id, CLOSE_SILENCE_MS);
       transcriber.add({ id, speaker: e.speaker, start: e.start, end: e.end, audio: e.audio });
@@ -361,9 +582,8 @@ function onEngine(e: EngineEvent) {
 
 /** Test mode: presses «Sugerir» at second `at` of the test audio and logs when the answer started to show. */
 async function pressForTest(at: number) {
-  log(`sugerir (prueba) a los ${at} s`);
   let wait = 0;
-  const s = await suggest((ms) => (wait = ms));
+  const s = await suggest(`prueba, a los ${at} s`, (ms) => (wait = ms));
   presses.push({ en: at, esperaMs: wait, sugerencia: s });
   if (s?.error) log(`sugerencia a los ${at} s falló: ${s.error}`);
   else if (s) log(`sugerencia visible ${s.ms ?? '—'} ms tras pulsar (a los ${at} s; transcripción al día en ${wait} ms)`);
@@ -375,7 +595,8 @@ async function finishTest() {
   await transcriber.idle();
   const deadline = Date.now() + 15_000;
   while ((asker?.busy || presses.length < suggestAt.length) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
-  const stats = asker?.stats;
+  // A copy: ending the meeting below puts the spending back at zero.
+  const stats = asker ? structuredClone(asker.stats) : undefined;
   const shown = presses.map((p) => p.sugerencia?.ms).filter((n): n is number => typeof n === 'number').sort((a, b) => a - b);
   const brainSummary =
     brain && stats
@@ -387,20 +608,47 @@ async function finishTest() {
           sugerencias: presses,
         }
       : null;
+  const heard = [...lines];
+  // The meeting ends like with «Terminar», and the summary says what the base kept.
+  await endMeeting();
+  const saved = state.saved;
+  const kept = saved && store && saved.id > 0 ? { lines: store.lines(saved.id), suggestions: store.suggestions(saved.id) } : null;
   warmer.stop();
   earWarmer.stop();
   const summary = {
-    lineas: lines.length,
-    yo: lines.filter((l) => l.speaker === 'yo').length,
-    ellos: lines.filter((l) => l.speaker === 'ellos').length,
-    lines,
+    lineas: heard.length,
+    yo: heard.filter((l) => l.speaker === 'yo').length,
+    ellos: heard.filter((l) => l.speaker === 'ellos').length,
+    lines: heard,
     cerebro: brainSummary,
     conexionAbierta: warmOff ? 'apagada' : { cerebro: warmer.sent, oido: earWarmer.sent },
+    reunion:
+      saved && kept
+        ? {
+            base: state.storeProblem ? `en memoria: ${state.storeProblem}` : meetingTest ? path.join(testDir!, 'pista-prueba.db') : 'en memoria (sin --reunion)',
+            id: saved.id,
+            titulo: saved.title,
+            duracionS: Math.round((saved.endedAt - saved.startedAt) / 1000),
+            lineasGuardadas: kept.lines.length,
+            // Every line of the transcript is in the base, with the same text.
+            lineasCoinciden:
+              kept.lines.length === heard.length && kept.lines.every((l) => heard.some((h) => h.text === l.text && h.speaker === l.speaker)),
+            sugerenciasGuardadas: kept.suggestions.map((x) => ({ pregunta: x.question, texto: x.text, costoUsd: +x.costUsd.toFixed(5) })),
+            // One call to Claude per press, and one saved suggestion per call: anything else is a press nobody asked
+            // for, or a suggestion saved twice.
+            sugerenciasCoinciden:
+              (stats?.calls ?? 0) === presses.length && kept.suggestions.length === presses.filter((p) => p.sugerencia && !p.sugerencia.error).length,
+          }
+        : null,
   };
   const out = path.join(testDir!, 'resultado.json');
   fs.writeFileSync(out, JSON.stringify(summary, null, 2));
   if (brainSummary)
     log(`cerebro: ${presses.length} pulsaciones, visible ${shown.join(', ') || '—'} ms tras pulsar (mediana ${brainSummary.visibleMsMediana ?? '—'}), ${stats!.calls} llamadas, ${brainSummary.costoUsd} USD`);
+  if (summary.reunion)
+    log(
+      `reunión guardada: ${summary.reunion.lineasGuardadas} frases (${summary.reunion.lineasCoinciden ? 'coinciden' : 'NO coinciden'} con la transcripción) y ${summary.reunion.sugerenciasGuardadas.length} sugerencias (${summary.reunion.sugerenciasCoinciden ? 'una por pulsación' : 'NO coinciden con las pulsaciones'})`,
+    );
   log(`resumen en ${out}`);
   app.quit();
 }
@@ -415,22 +663,12 @@ function command(c: EngineCommand) {
   engine?.webContents.send('engine:command', c);
 }
 
+/** Pause inside the meeting: it does not end it (entry 81). */
 function setPaused(p: boolean) {
+  if (!state.meeting) return;
   state.paused = p;
-  command(p ? 'pause' : 'resume');
-  if (p) {
-    state.speaking = { yo: false, ellos: false };
-    bets.clear();
-    // The engine drops the phrase in progress: nothing to wait for.
-    flushed?.([]);
-    flushed = null;
-    ellosPhrase?.();
-    ellosPhrase = null;
-  }
-  syncWarmer();
   log(p ? 'en pausa' : 'escuchando');
-  pushState();
-  refreshTray();
+  syncListening();
 }
 
 function toggleOverlay() {
@@ -513,7 +751,7 @@ function wireIpc() {
       log('clave de Anthropic guardada');
       if (suggestAfterKey) {
         suggestAfterKey = false;
-        void suggest();
+        void suggest('al guardar la clave');
       }
       return { ok: true };
     } catch (err) {
@@ -526,16 +764,20 @@ function wireIpc() {
     suggestAfterKey = false;
     pushState();
   });
-  ipcMain.on('overlay:suggest', () => void suggest());
-  ipcMain.on('overlay:toggle-pause', () => setPaused(!state.paused));
+  ipcMain.on('overlay:suggest', () => void suggest('botón'));
+  ipcMain.on('overlay:toggle-pause', playPause);
+  ipcMain.on('overlay:end-meeting', () => void endMeeting());
   ipcMain.on('overlay:hide', () => overlay?.hide());
   ipcMain.on('overlay:open-keys', () => void shell.openExternal('https://console.groq.com/keys'));
   ipcMain.on('overlay:open-brain-keys', () => void shell.openExternal('https://console.anthropic.com/settings/keys'));
   ipcMain.on('overlay:copy', (_e, text: string) => clipboard.writeText(String(text ?? '')));
   ipcMain.on('overlay:show-welcome', () => {
     if (welcome) return welcome.focus();
+    // Its audio test would otherwise leave a silent gap in the meeting: the meeting pauses, and says so.
+    if (state.meeting && !state.paused) setPaused(true);
     overlay?.hide();
     createWelcome();
+    syncListening();
   });
   ipcMain.on('welcome:ready', () => toWelcome());
   ipcMain.on('welcome:open', (_e, page: WelcomePage) => {
@@ -584,6 +826,7 @@ function createWelcome() {
       log('no pude guardar que la bienvenida terminó:', (err as Error).message);
     }
     log('bienvenida terminada');
+    syncListening();
     if (overlay && !overlay.isVisible()) void fadeIn(overlay);
   });
   void load(welcome, 'welcome.html');
@@ -602,15 +845,19 @@ function wirePermissions() {
 function wireShortcuts() {
   const keys: [string, () => void][] = [
     ['CommandOrControl+Alt+H', toggleOverlay],
-    ['CommandOrControl+Alt+M', () => setPaused(!state.paused)],
+    ['CommandOrControl+Alt+M', playPause],
     // Not Ctrl+Enter: in Teams and Slack that sends the message (entry 80).
-    ['CommandOrControl+Alt+Enter', () => void suggest()],
+    ['CommandOrControl+Alt+Enter', () => void suggest('atajo')],
   ];
   for (const [acc, fn] of keys) if (!globalShortcut.register(acc, fn)) log(`no pude registrar el atajo ${acc}`);
 }
 
 app.whenReady().then(() => {
+  // A second copy only hands over to the first one (second-instance) and quits: it must not touch the base, where
+  // closing «orphan» meetings would close the one in progress.
+  if (!app.hasSingleInstanceLock()) return;
   wirePermissions();
+  openStore();
   wireIpc();
   const env = (n: string) => process.env[n]?.trim() || null;
   // In the test mode the keys of scripts/con-claves.ps1 come first: another Groq key can be used when the saved one
@@ -625,8 +872,9 @@ app.whenReady().then(() => {
   createTray({
     isShown: () => !!overlay?.isVisible(),
     toggle: toggleOverlay,
-    isPaused: () => state.paused,
-    togglePause: () => setPaused(!state.paused),
+    meeting: () => (!state.meeting ? 'none' : state.paused ? 'paused' : 'live'),
+    playPause,
+    end: () => void endMeeting(),
   });
 });
 
@@ -636,9 +884,19 @@ app.on('second-instance', () => {
   if (overlay && !overlay.isVisible()) void fadeIn(overlay);
 });
 
+// Quitting Pista with the meeting open ends it first (entry 81), so it is saved with its end.
+let quitting = false;
+app.on('before-quit', (e) => {
+  if (quitting || !state.meeting) return;
+  e.preventDefault();
+  quitting = true;
+  void endMeeting().finally(() => app.quit());
+});
+
 app.on('will-quit', () => {
   warmer.stop();
   earWarmer.stop();
   globalShortcut.unregisterAll();
+  store?.close();
 });
 app.on('window-all-closed', () => app.quit());

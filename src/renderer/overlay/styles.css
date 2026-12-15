@@ -205,9 +205,23 @@ kbd {
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
-.is-paused .pause-btn {
+/* ▶: with no meeting it starts one, while paused it resumes (entry 81). */
+.icon-btn.go {
   background: var(--orange);
   color: var(--ink);
+}
+.icon-btn.go:hover {
+  background: var(--orange);
+  box-shadow: 0 6px 18px rgba(255, 91, 0, 0.3);
+}
+.icon-btn:disabled {
+  opacity: 0.45;
+}
+/* «Sugerir» with no meeting: off, but it still says why when pressed (entry 93). */
+.sug-btn[aria-disabled='true'] {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--dim);
+  box-shadow: none;
 }
 
 /* ---- Panel ---- */
@@ -631,6 +645,72 @@ kbd {
   50% { height: 16px; }
 }
 
+/* No meeting yet, and the meeting just saved */
+.idle {
+  padding: 26px 20px 24px;
+  text-align: center;
+  color: var(--mute);
+}
+.idle .big-play {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--orange);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  margin: 0 auto 12px;
+  transition: box-shadow 0.18s;
+}
+.idle .big-play:hover {
+  box-shadow: 0 8px 22px rgba(255, 91, 0, 0.35);
+}
+.idle b {
+  display: block;
+  color: var(--text);
+  font: 700 15px var(--display);
+  margin-bottom: 3px;
+}
+.idle p {
+  margin: 0;
+  font-size: 12.5px;
+}
+.saved {
+  margin: 10px 10px 0;
+  padding: 12px 14px 13px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line-2);
+  animation: rise 0.3s ease-out;
+}
+.saved .t {
+  font: 700 14.5px var(--display);
+  margin: 3px 0 1px;
+}
+.saved .m {
+  color: var(--mute);
+  font-size: 12px;
+  margin: 0 0 9px;
+}
+.saved .row-a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ok {
+  color: var(--soft);
+  font-size: 12px;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.ok::before {
+  content: '✓';
+  color: var(--orange-on-ink);
+  font-weight: 700;
+}
+
 /* Footer */
 .foot {
   display: flex;
@@ -658,6 +738,13 @@ kbd {
 }
 .speaking.on.me i {
   background: var(--soft);
+}
+.foot .btn.sm {
+  height: 26px;
+}
+.foot.confirm .ask {
+  color: var(--soft);
+  white-space: normal;
 }
 .private {
   display: inline-flex;

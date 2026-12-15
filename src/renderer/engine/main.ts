@@ -94,6 +94,15 @@ async function main() {
       void process(1);
       return;
     }
+    if (c === 'restart') {
+      // A new meeting (entry 81): the phrases count their seconds from here.
+      for (const ch of channels) {
+        if (ch.segmenter.speaking) send({ type: 'speaking', speaker: ch.speaker, on: false });
+        ch.segmenter.restart();
+        ch.silero.reset();
+      }
+      return;
+    }
     paused = c === 'pause';
     if (paused)
       for (const ch of channels) {
@@ -113,7 +122,11 @@ async function main() {
     const ch = channels[k];
     while (queues[k].length) {
       const raw = queues[k].shift()!;
-      if (paused) continue;
+      // In pause nothing is listened to, but the clock goes on, like the one of the bar.
+      if (paused) {
+        ch.segmenter.skip();
+        continue;
+      }
       let s = 0;
       for (let i = 0; i < raw.length; i++) s += raw[i] * raw[i];
       ch.level = Math.max(Math.sqrt(s / raw.length), ch.level * 0.9);

@@ -19,10 +19,12 @@
 
 Pista se queda a un costado de la pantalla mientras hablas por Meet, Zoom, Teams o cualquier otra llamada.
 
-1. **Escucha las dos partes.** Tu micrófono es «Yo» y el sonido del computador es «Ellos».
+1. **Escucha las dos partes** desde que pulsas ▶ hasta que terminas la reunión. Tu micrófono es «Yo» y el sonido del
+   computador es «Ellos».
 2. **Transcribe la llamada** en vivo.
-3. **Te muestra qué decir** cuando la otra persona termina de hablar: una frase para decir en voz alta y hasta dos
-   preguntas de apoyo. Si falta un dato que solo tú sabes, como un precio, deja un hueco para que lo completes.
+3. **Te muestra qué decir** cuando pulsas **Sugerir**: una frase para decir en voz alta y hasta dos preguntas de apoyo.
+   Si falta un dato que solo tú sabes, como un precio, deja un hueco para que lo completes.
+4. **Guarda cada reunión en tu computador**, con su transcripción y sus sugerencias. No se sube a ningún lado.
 
 Su ventanita no aparece cuando compartes pantalla ni en las grabaciones. Solo tú la ves.
 
@@ -77,16 +79,20 @@ el texto, directo a Claude.
 
 ## Usar
 
+- Pista abre **sin reunión y sin escuchar**. Cuando empiece la llamada, pulsa **▶** (o <kbd>Ctrl</kbd> <kbd>Alt</kbd>
+  <kbd>M</kbd>). Al final pulsa **Terminar**, abajo en la ventanita, y confírmalo: la reunión queda guardada. Si sales de
+  Pista con la reunión abierta, se termina y se guarda sola.
 - <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>H</kbd> muestra u oculta la ventanita.
 - **Sugerir** (el botón naranja de la barra, o <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>): cuando te pregunten algo,
   Pista lee lo último de la reunión y te muestra qué te preguntaron y qué decir. Solo sugiere cuando lo pides. Con ‹ ›
   vuelves a las sugerencias anteriores.
-- <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> pausa o sigue escuchando. En pausa no se escucha ni se transcribe; si pulsas
-  Sugerir, usa lo que ya se oyó.
+  Antes de pulsar ▶ está apagado: sin reunión no hay nada que leer.
+- Con la reunión en curso, ▶ y <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> pausan o siguen. La pausa no termina la
+  reunión. En pausa no se escucha ni se transcribe; si pulsas Sugerir, usa lo que ya se oyó.
 - Para mover la ventanita, arrastra su barra. La esfera abre los ajustes, donde también cambias tus claves.
 - Pista queda abierta en segundo plano, con su ícono junto al reloj (si no lo ves, está bajo la flecha <kbd>^</kbd>). Un
-  clic muestra u oculta la ventanita. Con clic derecho la pausas, eliges si abre al iniciar Windows o la cierras. Cuando
-  abre con Windows, empieza oculta y en pausa.
+  clic muestra u oculta la ventanita. Con clic derecho empiezas, pausas o terminas la reunión, eliges si abre al iniciar
+  Windows o la cierras. Cuando abre con Windows, empieza oculta y sin reunión.
 
 ## Desinstalar
 
@@ -95,7 +101,7 @@ el texto, directo a Claude.
    donde extrajiste el zip.
 3. Si la instalaste con la línea, borra también el acceso **Pista** que está en
    `%APPDATA%\Microsoft\Windows\Start Menu\Programs`.
-4. Si también quieres borrar tus claves, borra la carpeta `%APPDATA%\pista`.
+4. Si también quieres borrar tus claves y tus reuniones guardadas, borra la carpeta `%APPDATA%\pista`.
 
 ## Para desarrollar
 
@@ -121,7 +127,8 @@ descarga apunta siempre a la última.
 
 ## Privacidad
 
-Pista no tiene servidor propio. El audio va a Groq y el texto a Claude, con tus claves, y en pausa no se envía nada.
+Pista no tiene servidor propio. El audio va a Groq y el texto a Claude, con tus claves, y sin reunión o en pausa no se
+envía nada. Las reuniones se guardan solo en tu computador, en `%APPDATA%\pista\pista.db`.
 Todo el detalle está en la [política de privacidad](PRIVACIDAD.md).
 
 ## Licencia

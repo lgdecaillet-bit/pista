@@ -33,10 +33,33 @@ export interface Line {
 /** The brain that suggests what to say: ready, waiting for its key, or turned down by the user for this session. */
 export type BrainStatus = 'ready' | 'needs-key' | 'skipped';
 
+/** The meeting in progress (entry 81): it starts with ▶ and ends with «Terminar». */
+export interface MeetingNow {
+  id: number;
+  title: string;
+  /** ms since 1970: the clock of the bar counts from here. */
+  startedAt: number;
+}
+
+/** The meeting that just ended, for the «Reunión guardada» card. */
+export interface SavedMeeting extends MeetingNow {
+  endedAt: number;
+  lines: number;
+  suggestions: number;
+}
+
 export interface OverlayState {
   needsKey: boolean;
+  /** null: no meeting, Pista neither hears nor sends anything. */
+  meeting: MeetingNow | null;
+  /** The meeting is paused: nothing is heard, but it goes on. */
   paused: boolean;
-  startedAt: number;
+  /** «Terminar» was confirmed and the last phrase is being saved. */
+  ending: boolean;
+  /** The last meeting that ended, until the next one starts. */
+  saved: SavedMeeting | null;
+  /** The meetings could not be saved on this computer, in words for the user. */
+  storeProblem: string | null;
   speaking: Record<Speaker, boolean>;
   problem: string | null;
   /** Groq said its free limit is used up: the settings offer to change the key right there. */
@@ -76,7 +99,11 @@ export type OverlayEvent =
   /** The suggestions of the meeting, oldest first, to go through them with ‹ ›. */
   | { type: 'suggestions'; list: Suggestion[] }
   /** «Sugerir» was pressed: show the live view with the suggestion card. */
-  | { type: 'open-live' };
+  | { type: 'open-live' }
+  /** «Sugerir» was pressed with no meeting: say that ▶ comes first (entry 93). */
+  | { type: 'need-meeting' }
+  /** A meeting started or ended: the transcript and the suggestions start empty. */
+  | { type: 'reset' };
 
 export type KeyResult = { ok: boolean; message?: string };
 
@@ -86,7 +113,10 @@ export interface OverlayApi {
   setKey(key: string): Promise<KeyResult>;
   setBrainKey(key: string): Promise<KeyResult>;
   skipBrain(): void;
+  /** ▶: with no meeting it starts one; during the meeting it pauses and resumes (entry 81). */
   togglePause(): void;
+  /** «Terminar», already confirmed in the panel. */
+  endMeeting(): void;
   hide(): void;
   resize(height: number): void;
   openKeys(): void;
@@ -127,7 +157,8 @@ export interface WelcomeApi {
   done(): void;
 }
 
-export type EngineCommand = 'pause' | 'resume' | 'flush';
+/** 'restart': a meeting starts, the phrases count their seconds from zero (entry 81). */
+export type EngineCommand = 'pause' | 'resume' | 'flush' | 'restart';
 
 export interface EngineApi {
   config(): Promise<EngineConfig>;
