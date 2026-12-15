@@ -67,7 +67,7 @@ La primera vez se abre una bienvenida que te lleva paso a paso: conectas Groq, c
 unos cinco minutos.
 
 <p align="center">
-  <img src="docs/readme/galeria.png" width="830" alt="A la izquierda, la bienvenida de la primera vez. A la derecha, los ajustes de la ventanita, con Groq y Claude conectados y los atajos de teclado.">
+  <img src="docs/readme/galeria.png" width="830" alt="A la izquierda, la bienvenida de la primera vez. A la derecha, la Central de los ajustes, con una reunión guardada y su brief: el resumen y los puntos clave.">
 </p>
 
 ## Qué necesitas
