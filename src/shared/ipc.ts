@@ -46,6 +46,8 @@ export interface SavedMeeting extends MeetingNow {
   endedAt: number;
   lines: number;
   suggestions: number;
+  /** Notes with something written (mine, Pista's, or both). */
+  notes: number;
 }
 
 export interface OverlayState {
@@ -69,6 +71,10 @@ export interface OverlayState {
   brainProblem: string | null;
   /** «Sugerir» was pressed without the brain's key: the overlay shows the key card (entry 80). */
   askKey: boolean;
+  /** The switch «Anotador IA» (Phase 7): remembered for the next meetings, off the first time (entry 96). */
+  annotator: boolean;
+  /** The last pass of the note-taker failed, in words for the user; null when it did not. */
+  notesProblem: string | null;
 }
 
 /** What «Sugerir» produced (entry 80 of the bitácora). */
@@ -103,7 +109,12 @@ export type OverlayEvent =
   /** «Sugerir» was pressed with no meeting: say that ▶ comes first (entry 93). */
   | { type: 'need-meeting' }
   /** A meeting started or ended: the transcript and the suggestions start empty. */
-  | { type: 'reset' };
+  | { type: 'reset' }
+  /** «Mis notas» to show: on opening, and empty when a meeting ends (they stay with it). */
+  | { type: 'my-notes'; text: string }
+  /** «Notas de Pista» of the meeting in progress, as kept (see shared/notes.ts); '' with no meeting. `fresh`: the
+   *  note-taker just wrote them, so the tab shows its dot if nobody is looking at it. */
+  | { type: 'ai-notes'; text: string; fresh: boolean };
 
 export type KeyResult = { ok: boolean; message?: string };
 
@@ -127,6 +138,10 @@ export interface OverlayApi {
   copy(text: string): void;
   /** Open the welcome again. */
   showWelcome(): void;
+  /** «Mis notas» changed: main keeps them at once (for «Sugerir») and saves them ~500 ms after the last change. */
+  setNotes(text: string): void;
+  /** The switch «Anotador IA». */
+  setAnnotator(on: boolean): void;
 }
 
 /** What the welcome window needs to guide the first launch (entry 60 of the bitácora). */

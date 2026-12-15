@@ -56,6 +56,16 @@ describe('prompt', () => {
     expect(systemPrompt({ notes: 'Precio: 100 USD' })).toContain('Precio: 100 USD');
   });
 
+  it('«Mis notas» solas entran como contexto, sin quitar el aviso de que no sabe nada más de «Yo»', () => {
+    const p = systemPrompt({ notes: '— Carla es la que decide' });
+    expect(p).toContain('Notas de «Yo»:\n— Carla es la que decide');
+    expect(p).toContain('no sabes nada de «Yo» ni de su empresa más allá de lo que se diga en la reunión o esté en esas notas');
+    expect(p).not.toContain('no cargó nada');
+    // Without notes, the same text as before Phase 7.
+    expect(systemPrompt({ notes: '   ' })).toBe(systemPrompt());
+    expect(systemPrompt()).toContain('«Yo» no cargó nada. Guíate solo por la conversación.\nEso significa que no sabes nada');
+  });
+
   it('says when nobody spoke yet', () => {
     expect(historyBlock([])).toMatch(/acaba de empezar/);
     expect(historyBlock([{ speaker: 'yo', text: 'Hola' }])).toBe('Conversación hasta ahora:\nYo: Hola');

@@ -129,9 +129,48 @@ kbd {
   0%, 100% { box-shadow: 0 0 0 0 rgba(238, 83, 88, 0.4); }
   50% { box-shadow: 0 0 0 5px rgba(238, 83, 88, 0); }
 }
-.status {
-  font: 700 12.5px var(--display);
-  padding-left: 4px;
+.sep {
+  width: 1px;
+  height: 18px;
+  flex: none;
+  background: var(--line-2);
+  margin: 0 4px;
+}
+/* En vivo | Notas (Phase 7) */
+.tabs {
+  display: flex;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.tab {
+  position: relative;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--mute);
+  font: 700 12px var(--display);
+  transition: color 0.18s, background 0.18s;
+}
+.tab:hover {
+  color: var(--text);
+}
+.tab[aria-selected='true'] {
+  color: var(--ink);
+  background: var(--surface);
+}
+/* Pista wrote notes nobody has looked at yet. */
+.tab .badge,
+.seg-badge {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--orange);
 }
 .rec {
   display: inline-flex;
@@ -300,9 +339,13 @@ kbd {
   border-radius: 999px;
   transition: background 0.18s, color 0.18s;
 }
-.mini:hover {
+.mini:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.16);
   color: var(--text);
+}
+.mini:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .say {
   margin: 0;
@@ -751,6 +794,174 @@ kbd {
   align-items: center;
   gap: 5px;
   color: var(--dim);
+}
+
+/* Notas (Phase 7): «Mis notas» and «Notas de Pista» */
+.seg2 {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+}
+.seg2 button {
+  position: relative;
+  border: 0;
+  background: none;
+  color: var(--mute);
+  font: 700 11.5px var(--display);
+  padding: 5px 12px;
+  border-radius: 999px;
+}
+.seg2 button:hover {
+  color: var(--text);
+}
+.seg2 button[aria-selected='true'] {
+  background: var(--surface);
+  color: var(--ink);
+}
+.seg2 .ai-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--grad);
+  margin-right: 6px;
+}
+.seg-badge {
+  top: 3px;
+  right: 4px;
+}
+.notes-top {
+  margin: 12px 14px 0;
+}
+.notes-body {
+  height: 330px;
+  overflow-y: auto;
+  padding: 10px 14px 12px;
+}
+.notes-body.ai {
+  user-select: text;
+}
+.notes-body::-webkit-scrollbar {
+  width: 6px;
+}
+.notes-body::-webkit-scrollbar-thumb {
+  background: #3a322c;
+  border-radius: 3px;
+}
+.notes-body::-webkit-scrollbar-button {
+  display: none;
+}
+.notebook {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: 13.5px/1.6 var(--body);
+  user-select: text;
+}
+.notebook::placeholder {
+  color: var(--dim);
+}
+.ai-meta {
+  margin: 0 0 8px;
+  color: var(--mute);
+  font-size: 11.5px;
+}
+.ai-meta.off {
+  color: var(--warn-on-ink);
+}
+.ai-meta a {
+  color: inherit;
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+.ai-sec {
+  margin-bottom: 12px;
+}
+.ai-sec h4 {
+  margin: 0 0 4px;
+  font: 700 10.5px var(--display);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.ai-sec ul {
+  margin: 0;
+  padding-left: 16px;
+}
+.ai-sec li {
+  margin-bottom: 3px;
+}
+.ai-sec li::marker {
+  color: var(--dim);
+}
+.ai-sec li.new {
+  animation: rise 0.35s ease-out;
+}
+.ai-sec li.new::marker {
+  color: var(--orange-on-ink);
+}
+.ai-sec .empty {
+  color: var(--dim);
+  list-style: none;
+  margin-left: -16px;
+}
+.notes .foot .note-hint {
+  min-width: 0;
+  white-space: normal;
+}
+/* The switch «Anotador IA» */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--soft);
+  font-size: 12px;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.switch .track {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: #3b332d;
+  transition: background 0.3s;
+}
+.switch .track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.3s;
+}
+.switch input:checked + .track {
+  background: var(--orange);
+}
+.switch input:checked + .track::after {
+  transform: translateX(14px);
+  background: var(--ink);
+}
+.switch input:focus-visible + .track {
+  outline: 2px solid var(--orange-on-ink);
+  outline-offset: 2px;
 }
 
 /* Settings */

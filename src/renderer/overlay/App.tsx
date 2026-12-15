@@ -1,9 +1,11 @@
 // The overlay, on the design of the approved mockups (entries 61, 62 and 89 of the bitácora): a bar with the sphere,
-// the clock, «Sugerir», ▶/Pause and Hide; under it, the suggestion card and the transcript. The sphere opens a small
-// settings view. «Sugerir» asks only when pressed (entry 80). Pista opens with no meeting: ▶ starts it and
-// «Terminar», at the foot, ends it after asking (entry 81).
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+// the tabs En vivo | Notas, the clock, «Sugerir», ▶/Pause and Hide. En vivo has the suggestion card and the
+// transcript; Notas has «Mis notas» and «Notas de Pista» (Phase 7, entry 82). The sphere opens a small settings view.
+// «Sugerir» asks only when pressed (entry 80). Pista opens with no meeting: ▶ starts it and «Terminar», at the foot,
+// ends it after asking (entry 81).
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { KeyResult, Line, OverlayApi, OverlayState, SavedMeeting, Speaker, Suggestion } from '../../shared/ipc';
+import { NOTE_SECTIONS, countNotes, parseNotes, type Notes } from '../../shared/notes';
 
 declare global {
   interface Window {
@@ -26,7 +28,13 @@ const INITIAL: OverlayState = {
   brain: 'skipped',
   brainProblem: null,
   askKey: false,
+  annotator: false,
+  notesProblem: null,
 };
+
+type Tab = 'live' | 'notes';
+type Seg = 'mine' | 'ai';
+const pointKey = (s: string, p: string) => `${s}\n${p}`;
 
 function clock(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -53,10 +61,40 @@ export function App() {
   const needTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  /** En vivo or Notas; «Sugerir» always goes back to En vivo. */
+  const [tab, setTab] = useState<Tab>('live');
+  /** Inside Notas: «Mis notas» or «Notas de Pista». */
+  const [seg, setSeg] = useState<Seg>('mine');
+  const [myNotes, setMyNotes] = useState('');
+  const [aiText, setAiText] = useState('');
+  /** The note-taker wrote something nobody has looked at yet: the dot. */
+  const [unseen, setUnseen] = useState(false);
+  /** The points that just arrived, to mark them. */
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const aiRef = useRef('');
 
   useEffect(() => {
     api.onEvent((e) => {
       if (e.type === 'state') setState(e.state);
+      else if (e.type === 'my-notes') setMyNotes(e.text);
+      else if (e.type === 'ai-notes') {
+        const before = parseNotes(aiRef.current).notes;
+        const now = parseNotes(e.text).notes;
+        aiRef.current = e.text;
+        setAiText(e.text);
+        if (e.fresh) {
+          const old = new Set(NOTE_SECTIONS.flatMap((s) => before[s].map((p) => pointKey(s, p))));
+          const added = NOTE_SECTIONS.flatMap((s) => now[s].map((p) => pointKey(s, p))).filter((k) => !old.has(k));
+          setFresh(new Set(added));
+          if (added.length) setUnseen(true);
+        } else {
+          setFresh(new Set());
+          if (!e.text) setUnseen(false);
+        }
+      } else if (e.type === 'open-live') {
+        setTab('live');
+        setSettings(false);
+      }
       else if (e.type === 'remove') setLines((ls) => ls.filter((l) => !e.ids.includes(l.id)));
       else if (e.type === 'suggestions') {
         setSuggestions(e.list);
@@ -67,7 +105,6 @@ export function App() {
           return v !== null && !e.list.some((x) => x.id === v) ? (last?.id ?? null) : v;
         });
       } else if (e.type === 'suggestion') setSuggestions((ls) => ls.map((x) => (x.id === e.suggestion.id ? e.suggestion : x)));
-      else if (e.type === 'open-live') setSettings(false);
       else if (e.type === 'reset') {
         setLines([]);
         setSuggestions([]);
@@ -97,7 +134,14 @@ export function App() {
 
   useEffect(() => {
     body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' });
-  }, [lines, state.speaking]);
+  }, [lines, state.speaking, tab]);
+
+  // Looking at «Notas de Pista» takes the dot away.
+  const seeingAi = !settings && tab === 'notes' && seg === 'ai';
+  useEffect(() => {
+    if (seeingAi && unseen) setUnseen(false);
+  }, [seeingAi, unseen]);
+  const ai = useMemo(() => parseNotes(aiText).notes, [aiText]);
 
   const meeting = state.meeting;
   // The confirmation only makes sense while there is a meeting to end.
@@ -124,8 +168,27 @@ export function App() {
         >
           <span className="sphere" />
         </button>
-        <span className="status">{settings ? 'Ajustes' : status}</span>
-        <span className="grow" />
+        <span className="sep" aria-hidden="true" />
+        <div className="tabs" role="tablist" aria-label="Vistas">
+          {(
+            [
+              ['live', 'En vivo'],
+              ['notes', 'Notas'],
+            ] as const
+          ).map(([id, name]) => (
+            <button
+              key={id}
+              className="tab"
+              role="tab"
+              data-tab={id}
+              aria-selected={!settings && tab === id}
+              onClick={() => (setSettings(false), setTab(id))}
+            >
+              {name}
+              {id === 'notes' && unseen && (tab !== 'notes' || settings) && <span className="badge" aria-label="Pista anotó algo nuevo" />}
+            </button>
+          ))}
+        </div>
         <span className="rec" title={status}>
           <i />
           {clock(meeting ? now - meeting.startedAt : 0)}
@@ -150,6 +213,18 @@ export function App() {
       <section className="panel glass">
         {settings ? (
           <Settings state={state} editFirst={settingsKey} close={() => setSettings(false)} />
+        ) : tab === 'notes' ? (
+          <NotesPane
+            state={state}
+            seg={seg}
+            setSeg={setSeg}
+            unseen={unseen}
+            mine={myNotes}
+            setMine={(t) => (setMyNotes(t), api.setNotes(t))}
+            ai={ai}
+            fresh={fresh}
+            connectClaude={() => (setSettingsKey('anthropic'), setSettings(true))}
+          />
         ) : state.needsKey ? (
           <KeyCard
             title="Conecta la transcripción"
@@ -284,6 +359,7 @@ export function App() {
         )}
 
         {!settings &&
+          tab === 'live' &&
           (meeting && confirmEnd && !state.ending ? (
             <div className="foot confirm" role="alertdialog" aria-label="Terminar la reunión">
               <span className="ask">¿Terminar la reunión? Queda guardada en este computador.</span>
@@ -358,9 +434,129 @@ function SavedCard({ m }: { m: SavedMeeting }) {
       <p className="m">
         {hhmm(m.startedAt)}–{hhmm(m.endedAt)} · {minutes} min · {m.lines} {m.lines === 1 ? 'frase' : 'frases'} · {m.suggestions}{' '}
         {m.suggestions === 1 ? 'sugerencia' : 'sugerencias'}
+        {m.notes > 0 && ' · con notas'}
       </p>
       <div className="row-a">
         <span className="ok">Guardada solo en este computador</span>
+      </div>
+    </div>
+  );
+}
+
+/** The tab Notas (Phase 7, entry 82): «Mis notas», a notebook that is saved on its own and goes to «Sugerir» as
+ *  context (before ▶ it prepares the next meeting, entry 89), and «Notas de Pista», what the AI note-taker writes in
+ *  the sections of the consulting mode, with its switch. */
+function NotesPane(props: {
+  state: OverlayState;
+  seg: Seg;
+  setSeg: (s: Seg) => void;
+  unseen: boolean;
+  mine: string;
+  setMine: (text: string) => void;
+  ai: Notes;
+  fresh: Set<string>;
+  connectClaude: () => void;
+}) {
+  const { state, seg, ai } = props;
+  const meeting = state.meeting;
+  const [copied, setCopied] = useState(false);
+  const n = countNotes(ai);
+  const copy = () => {
+    const text =
+      seg === 'mine'
+        ? props.mine
+        : NOTE_SECTIONS.filter((s) => ai[s].length)
+            .map((s) => [s, ...ai[s].map((p) => `- ${p}`)].join('\n'))
+            .join('\n\n');
+    api.copy(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1200);
+  };
+  // One line over the AI notes: why it does not write, or what it is doing.
+  const meta: { text: ReactNode; warn?: boolean } | null = !state.annotator
+    ? { text: 'Anotador apagado: no hace ninguna llamada a Claude. Lo anotado hasta ahora se queda.', warn: true }
+    : state.brain !== 'ready'
+      ? {
+          text: (
+            <>
+              Para que Pista anote, conecta Claude. <Link onClick={props.connectClaude}>Conectar</Link>
+            </>
+          ),
+          warn: true,
+        }
+      : state.notesProblem
+        ? { text: `No pude anotar: ${state.notesProblem} Lo intento de nuevo en un rato.`, warn: true }
+        : !meeting
+          ? null
+          : state.paused
+            ? { text: 'En pausa: Pista no anota hasta que sigas.' }
+            : { text: `Pista anota mientras escucha · ${n} ${n === 1 ? 'nota' : 'notas'}` };
+  return (
+    <div className="notes">
+      <div className="notes-top">
+        <div className="seg2" role="tablist" aria-label="Tipo de notas">
+          <button role="tab" data-seg="mine" aria-selected={seg === 'mine'} onClick={() => props.setSeg('mine')}>
+            Mis notas
+          </button>
+          <button role="tab" data-seg="ai" aria-selected={seg === 'ai'} onClick={() => props.setSeg('ai')}>
+            <span className="ai-dot" />
+            Notas de Pista
+            {props.unseen && seg !== 'ai' && <span className="seg-badge" aria-label="Notas nuevas" />}
+          </button>
+        </div>
+      </div>
+      {seg === 'mine' ? (
+        <div className="notes-body">
+          <textarea
+            className="notebook"
+            aria-label="Tus notas"
+            placeholder="Escribe lo que quieras recordar. Solo lo ves tú, y Pista lo tiene en cuenta al sugerir."
+            value={props.mine}
+            onChange={(e) => props.setMine(e.target.value)}
+            spellCheck={false}
+          />
+        </div>
+      ) : (
+        <div className="notes-body ai">
+          {meta && <p className={'ai-meta' + (meta.warn ? ' off' : '')}>{meta.text}</p>}
+          {meeting ? (
+            NOTE_SECTIONS.map((s) => (
+              <div className="ai-sec" key={s}>
+                <h4>{s}</h4>
+                <ul>
+                  {ai[s].length ? (
+                    ai[s].map((p) => (
+                      <li key={p} className={props.fresh.has(pointKey(s, p)) ? 'new' : undefined}>
+                        {p}
+                      </li>
+                    ))
+                  ) : (
+                    <li className="empty">Todavía nada.</li>
+                  )}
+                </ul>
+              </div>
+            ))
+          ) : (
+            <p className="t2">El anotador escribe durante la reunión. Empieza una con ▶.</p>
+          )}
+        </div>
+      )}
+      <div className="foot">
+        {seg === 'mine' ? (
+          <span className="note-hint">
+            {meeting ? 'Se guarda sola, con esta reunión. Pista la usa al sugerir.' : 'Se guarda con la próxima reunión que empieces.'}
+          </span>
+        ) : (
+          <label className="switch" title="Encender o apagar el anotador IA">
+            <input type="checkbox" checked={state.annotator} onChange={(e) => api.setAnnotator(e.target.checked)} />
+            <span className="track" aria-hidden="true" />
+            <span>Anotador IA</span>
+          </label>
+        )}
+        <span className="grow" />
+        <button className="mini" disabled={seg === 'mine' ? !props.mine.trim() : n === 0} onClick={copy}>
+          {copied ? 'Copiado' : 'Copiar todo'}
+        </button>
       </div>
     </div>
   );
@@ -672,6 +868,10 @@ function Settings({ state, editFirst, close }: { state: OverlayState; editFirst:
         <div className="kbd-row">
           A Claude solo va texto cuando pulsas Sugerir
           <State ok text="Siempre" />
+        </div>
+        <div className="kbd-row">
+          Anotador IA: manda la reunión a Claude cada 90 s
+          <State ok={!state.annotator} text={state.annotator ? 'Prendido' : 'Apagado'} />
         </div>
         <div className="kbd-row">
           Sin reunión o en pausa no se escucha ni se transcribe

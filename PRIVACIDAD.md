@@ -1,6 +1,6 @@
 # Política de privacidad de Pista
 
-Última actualización: 14 de diciembre de 2026.
+Última actualización: 15 de diciembre de 2026.
 
 Pista es un programa de código abierto de Plogy que corre en tu computador. Plogy no tiene un servidor para Pista: no
 recibe tu audio, tus textos, tus claves ni datos de uso. Todo lo que dice esta página se puede comprobar en el código
@@ -13,7 +13,8 @@ Pista solo se comunica con dos servicios, y siempre con las claves que pegas en 
 | Qué se envía | A quién | Cuándo |
 |---|---|---|
 | El audio de cada frase que se dice en la reunión: tu micrófono («Yo») y el sonido del computador («Ellos») | [Groq](https://groq.com/privacy-policy/), para pasarlo a texto | Desde que pulsas ▶ hasta que terminas la reunión. Antes del ▶ y en pausa no se envía nada |
-| Lo último que se dijo en la reunión, ya en texto (hasta unos 6.000 caracteres) | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude escriba qué responder | Solo cuando pulsas **Sugerir** (o <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>), si conectaste Claude |
+| Lo último que se dijo en la reunión, ya en texto (hasta unos 6.000 caracteres), y tus notas de la pestaña **Notas** si escribiste algo | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude escriba qué responder | Solo cuando pulsas **Sugerir** (o <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>), si conectaste Claude |
+| Las frases nuevas de la reunión, ya en texto, y las notas que Pista lleva hasta ese momento | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude ordene las notas de la reunión | Solo si prendiste **Anotador IA** en la pestaña **Notas** (viene apagado): cada 90 segundos, o cada 12 frases, mientras la reunión está en curso, sin pausa y hay frases nuevas, y una vez más al terminarla |
 | Pedidos vacíos, sin audio ni texto de la reunión, para mantener abierta la conexión | Groq y Anthropic | Mientras la reunión está en curso y sin pausa. Solo sirven para que la respuesta llegue más rápido |
 
 Lo que Groq y Anthropic hacen con esos datos lo deciden sus propias políticas, enlazadas en la tabla.
@@ -23,13 +24,16 @@ Pista no tiene publicidad ni estadísticas de uso, y no manda informes de errore
 ## Qué se guarda en tu computador
 
 - Tus claves de Groq y de Claude, cifradas con Windows para tu cuenta de usuario, en la carpeta `%APPDATA%\pista`.
-- Una marca de que ya viste la bienvenida, en la misma carpeta.
+- Una marca de que ya viste la bienvenida y si dejaste prendido el anotador, en la misma carpeta.
 - **Tus reuniones**, en el archivo `%APPDATA%\pista\pista.db`. Cada reunión guarda su título, la hora en que empezó y
-  terminó, la transcripción (el texto de cada frase, quién la dijo y en qué segundo) y las sugerencias de Claude, con lo
-  que costó cada una. Ese archivo no se cifra aparte: lo protege tu cuenta de Windows, como el resto de tus documentos.
+  terminó, la transcripción (el texto de cada frase, quién la dijo y en qué segundo), las sugerencias de Claude, con lo
+  que costó cada una, y las notas: las tuyas («Mis notas») y las del anotador («Notas de Pista»), si estaba prendido.
+  Ese archivo no se cifra aparte: lo protege tu cuenta de Windows, como el resto de tus documentos.
+- Lo que escribes en **Mis notas** antes de pulsar ▶, en el archivo `%APPDATA%\pista\borrador-notas.json`. Al empezar
+  la reunión pasa a `pista.db`, con esa reunión, y el archivo se borra.
 
-Pista no guarda el audio: solo el texto. Antes de pulsar ▶ y en pausa no guarda nada, porque no escucha. Nada de esto
-sale de tu computador.
+Pista no guarda el audio: solo el texto. Antes de pulsar ▶ y en pausa no guarda nada de lo que se dice, porque no
+escucha. Nada de esto sale de tu computador.
 
 Mientras Pista está abierta, Windows puede mostrar que usa el micrófono, aunque no haya reunión: Pista deja conectados
 el micrófono y el sonido del computador para empezar al instante cuando pulsas ▶. Sin reunión ese audio no se transcribe,
@@ -46,7 +50,9 @@ reunión desde los ajustes de Pista.
 - **Sin reunión** (al abrir Pista, y después de **Terminar**): no escucha, no transcribe y no envía nada.
 - **Pausa** (▶, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd>, o clic derecho en el ícono junto al reloj): durante la
   reunión, deja de escuchar y de enviar audio. A Anthropic solo va texto si pulsas **Sugerir**.
-- Si no pulsas **Sugerir**, no se envía nada a Anthropic: la transcripción sigue igual.
+- Si no pulsas **Sugerir** y el **Anotador IA** está apagado, no se envía nada a Anthropic: la transcripción sigue igual.
+- **Anotador IA** (el interruptor al pie de «Notas de Pista», en la pestaña **Notas**): apagado no hace ninguna llamada
+  a Claude, y lo que se dice mientras está apagado no se manda después. Pista recuerda cómo lo dejaste.
 - **Salir de Pista** (en el ícono junto al reloj): cierra la app.
 - Para borrar tus claves y tus reuniones, borra la carpeta `%APPDATA%\pista`. Los pasos para desinstalar están en el
   [README](README.md#desinstalar).
@@ -73,14 +79,17 @@ Pista runs on your computer. Plogy operates no server for it and receives no aud
 
 - **Audio** of each spoken phrase (your microphone and the computer's sound) goes to [Groq](https://groq.com/privacy-policy/)
   for transcription, with your own Groq key, only during a meeting (from ▶ until «Terminar») and not while paused.
-- **The latest part of the meeting transcript** (up to about 6,000 characters) goes to
-  [Anthropic](https://www.anthropic.com/legal/privacy) so Claude can suggest a reply, with your own key, only when you
-  press **Sugerir** (Ctrl+Alt+Enter).
+- **The latest part of the meeting transcript** (up to about 6,000 characters), and your own notes from the Notas tab
+  if you wrote any, go to [Anthropic](https://www.anthropic.com/legal/privacy) so Claude can suggest a reply, with your
+  own key, only when you press **Sugerir** (Ctrl+Alt+Enter).
+- **The AI note-taker** («Anotador IA», off by default): only if you turn it on, the new lines of the transcript and
+  the notes so far go to Anthropic every 90 seconds (or every 12 lines) during the meeting, and once more when it ends.
 - **Empty keep-alive requests**, with no meeting content, go to Groq and Anthropic during a meeting, while not paused.
 - No ads, no analytics, no crash reports. Audio is never saved.
 - Stored locally, in `%APPDATA%\pista`: your API keys, encrypted by Windows for your user account; a "welcome seen"
-  flag; and your meetings in `pista.db` (title, start and end time, the transcript text and Claude's suggestions with
-  their cost). Meetings never leave your computer.
+  flag and the note-taker switch; your meetings in `pista.db` (title, start and end time, the transcript text, Claude's
+  suggestions with their cost, your notes and the note-taker's notes); and the notes you write before pressing ▶, in
+  `borrador-notas.json`, until the meeting starts. Meetings never leave your computer.
 - Pista opens with no meeting and hears nothing until you press ▶. Pause with Ctrl+Alt+M or quit the app. Nothing goes
-  to Anthropic unless you press Sugerir. To erase your meetings, quit Pista and delete `%APPDATA%\pista\pista.db`;
-  delete the whole `%APPDATA%\pista` folder to also erase your keys.
+  to Anthropic unless you press Sugerir or turn the note-taker on. To erase your meetings, quit Pista and delete
+  `%APPDATA%\pista\pista.db`; delete the whole `%APPDATA%\pista` folder to also erase your keys.

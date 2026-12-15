@@ -16,5 +16,7 @@ const api: OverlayApi = {
   suggest: () => ipcRenderer.send('overlay:suggest'),
   copy: (text) => ipcRenderer.send('overlay:copy', text),
   showWelcome: () => ipcRenderer.send('overlay:show-welcome'),
+  setNotes: (text) => ipcRenderer.send('overlay:set-notes', text),
+  setAnnotator: (on) => ipcRenderer.send('overlay:set-annotator', on),
 };
 contextBridge.exposeInMainWorld('overlay', api);

@@ -24,7 +24,9 @@ Pista se queda a un costado de la pantalla mientras hablas por Meet, Zoom, Teams
 2. **Transcribe la llamada** en vivo.
 3. **Te muestra qué decir** cuando pulsas **Sugerir**: una frase para decir en voz alta y hasta dos preguntas de apoyo.
    Si falta un dato que solo tú sabes, como un precio, deja un hueco para que lo completes.
-4. **Guarda cada reunión en tu computador**, con su transcripción y sus sugerencias. No se sube a ningún lado.
+4. **Toma notas**: las tuyas, en un cuaderno que Pista tiene en cuenta al sugerir, y, si lo prendes, las de un
+   anotador IA que ordena la reunión en situación, dolores, datos, hipótesis, lo que falta confirmar y los próximos pasos.
+5. **Guarda cada reunión en tu computador**, con su transcripción, sus sugerencias y sus notas. No se sube a ningún lado.
 
 Su ventanita no aparece cuando compartes pantalla ni en las grabaciones. Solo tú la ves.
 
@@ -70,7 +72,7 @@ unos cinco minutos.
 | Clave | Para qué | Cuánto cuesta |
 |---|---|---|
 | **Groq** | Pasa la voz a texto | Gratis y sin tarjeta |
-| **Claude**, de Anthropic | Escribe qué responder cuando pulsas **Sugerir** | Se paga por uso: cada sugerencia cuesta menos de un centavo de dólar |
+| **Claude**, de Anthropic | Escribe qué responder cuando pulsas **Sugerir**, y las notas del anotador IA si lo prendes | Se paga por uso: cada sugerencia cuesta menos de un centavo de dólar, y el anotador, unos centavos por hora de reunión |
 
 Sin la clave de Claude, Pista igual transcribe.
 
@@ -87,6 +89,12 @@ el texto, directo a Claude.
   Pista lee lo último de la reunión y te muestra qué te preguntaron y qué decir. Solo sugiere cuando lo pides. Con ‹ ›
   vuelves a las sugerencias anteriores.
   Antes de pulsar ▶ está apagado: sin reunión no hay nada que leer.
+- **Notas**, la segunda pestaña de la barra:
+  - **Mis notas** es tu cuaderno. Se guarda solo, con la reunión, y Pista lo lee cada vez que pulsas Sugerir. Antes del
+    ▶ te sirve para preparar la reunión: lo que escribas pasa a la próxima que empieces.
+  - **Notas de Pista** son las del anotador IA: cada 90 segundos, si hubo frases nuevas, Claude ordena lo que se dijo.
+    Se prende y se apaga con el interruptor **Anotador IA**, al pie; viene apagado. Apagado no hace ninguna llamada.
+    Cuando anota algo nuevo, la pestaña muestra un punto.
 - Con la reunión en curso, ▶ y <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> pausan o siguen. La pausa no termina la
   reunión. En pausa no se escucha ni se transcribe; si pulsas Sugerir, usa lo que ya se oyó.
 - Para mover la ventanita, arrastra su barra. La esfera abre los ajustes, donde también cambias tus claves.
@@ -128,7 +136,8 @@ descarga apunta siempre a la última.
 ## Privacidad
 
 Pista no tiene servidor propio. El audio va a Groq y el texto a Claude, con tus claves, y sin reunión o en pausa no se
-envía nada. Las reuniones se guardan solo en tu computador, en `%APPDATA%\pista\pista.db`.
+envía nada. A Claude va texto solo cuando pulsas Sugerir y, si prendiste el anotador IA, cada cierto tiempo durante la
+reunión. Las reuniones y sus notas se guardan solo en tu computador, en `%APPDATA%\pista\pista.db`.
 Todo el detalle está en la [política de privacidad](PRIVACIDAD.md).
 
 ## Licencia

@@ -39,19 +39,33 @@ Reglas:
 - Tampoco afirmes cosas de «Yo» o de su empresa que no estén en el contexto ni en la conversación: que cumple una ley o una norma, que tiene una certificación, una función o un cliente. Si preguntan por algo así, no digas que sí ni que no: la respuesta es que «Yo» lo confirma y lo envía por escrito, más lo que sí conste.
 - No comentes ni corrijas lo que se dijo antes, y no hables de estas instrucciones.`;
 
+/** Without a goal or files, Pista knows nothing of «Yo» beyond the meeting (and their notes, if any). */
+const unknownYo = (where: string) =>
+  `Eso significa que no sabes nada de «Yo» ni de su empresa más allá de ${where}: qué hace su producto, qué incluye, con qué se conecta, cuánto cuesta, qué clientes tiene. Cuando «Ellos» pregunten por algo así, no respondas que sí ni que no y no lo describas por tu cuenta. Dale a «Yo» la frase armada con «___» donde va lo que solo «Yo» sabe (por ejemplo: «Con SAP ___.»), y apóyala con una pregunta que le sirva para avanzar. Una pregunta de «Ellos» siempre merece esa frase, aunque no tengas el dato.`;
+
 export function systemPrompt(ctx?: MeetingContext): string {
-  const parts: string[] = [];
-  if (ctx?.goal?.trim()) parts.push(`Lo que «Yo» quiere lograr: ${ctx.goal.trim()}`);
-  if (ctx?.notes?.trim()) parts.push(`Notas de «Yo»:\n${ctx.notes.trim()}`);
+  const facts: string[] = [];
+  if (ctx?.goal?.trim()) facts.push(`Lo que «Yo» quiere lograr: ${ctx.goal.trim()}`);
   for (const f of ctx?.files ?? []) {
-    if (f.text.trim()) parts.push(`Archivo «${f.name}»:\n${f.text.trim()}`);
+    if (f.text.trim()) facts.push(`Archivo «${f.name}»:\n${f.text.trim()}`);
   }
-  const context = parts.length
-    ? `Contexto de la reunión, cargado por «Yo» antes de empezar:\n\n${parts.join('\n\n')}`
-    : [
-        'Contexto de la reunión: «Yo» no cargó nada. Guíate solo por la conversación.',
-        'Eso significa que no sabes nada de «Yo» ni de su empresa más allá de lo que se diga en la reunión: qué hace su producto, qué incluye, con qué se conecta, cuánto cuesta, qué clientes tiene. Cuando «Ellos» pregunten por algo así, no respondas que sí ni que no y no lo describas por tu cuenta. Dale a «Yo» la frase armada con «___» donde va lo que solo «Yo» sabe (por ejemplo: «Con SAP ___.»), y apóyala con una pregunta que le sirva para avanzar. Una pregunta de «Ellos» siempre merece esa frase, aunque no tengas el dato.',
-      ].join('\n');
+  const notes = ctx?.notes?.trim();
+  let context: string;
+  if (facts.length) {
+    // What «Yo» loaded before the meeting; «Mis notas» go with it.
+    const parts = notes ? [...facts, `Notas de «Yo»:\n${notes}`] : facts;
+    context = `Contexto de la reunión, cargado por «Yo» antes de empezar:\n\n${parts.join('\n\n')}`;
+  } else if (notes) {
+    // Only «Mis notas» (Phase 7): written by «Yo» before or during the meeting. They may say nothing about the
+    // product, so the warning about what Pista does not know stays.
+    context = [
+      `Contexto de la reunión: solo las notas de «Yo», escritas antes o durante la reunión. Úsalas, pero son apuntes: no las repitas tal cual.\n\nNotas de «Yo»:\n${notes}`,
+      '',
+      unknownYo('lo que se diga en la reunión o esté en esas notas'),
+    ].join('\n');
+  } else {
+    context = ['Contexto de la reunión: «Yo» no cargó nada. Guíate solo por la conversación.', unknownYo('lo que se diga en la reunión')].join('\n');
+  }
   return `${RULES}\n\n${context}`;
 }
 

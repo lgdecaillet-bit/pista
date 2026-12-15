@@ -9,7 +9,7 @@ let store: Store;
 afterEach(() => store?.close());
 
 describe('Store', () => {
-  it('crea una reunión con el título por defecto, en consultoría y con el anotador prendido', () => {
+  it('crea una reunión con el título por defecto, en consultoría y con el anotador apagado (entrada 96)', () => {
     store = new Store(':memory:');
     const m = store.startMeeting({ startedAt: T0 });
     expect(m.title).toBe('Reunión del 14 dic, 11:02');
@@ -20,7 +20,7 @@ describe('Store', () => {
       startedAt: T0,
       endedAt: null,
       guests: [],
-      annotator: true,
+      annotator: false,
     });
     store.endMeeting(m.id, T0 + 60_000);
     expect(store.meeting(m.id)?.endedAt).toBe(T0 + 60_000);
@@ -41,7 +41,7 @@ describe('Store', () => {
     expect(store.suggestions(m.id).map((s) => s.question)).toEqual(['¿Cuánto cuesta?', '']);
     expect(store.suggestions(m.id)[0].costUsd).toBeCloseTo(0.00012);
     expect(store.suggestions(m.id).map((s) => s.model)).toEqual(['Claude Haiku 5.5', null]);
-    expect(store.counts(m.id)).toEqual({ lines: 2, suggestions: 2 });
+    expect(store.counts(m.id)).toEqual({ lines: 2, suggestions: 2, notes: 0 });
   });
 
   it('quita líneas sueltas, también del buscador', () => {
@@ -70,11 +70,11 @@ describe('Store', () => {
     // The cascade also runs the triggers: the search index has no leftovers of the deleted lines.
     expect(() => store.checkSearchIndex()).not.toThrow();
     expect(store.meeting(a.id)).toBeNull();
-    expect(store.counts(a.id)).toEqual({ lines: 0, suggestions: 0 });
+    expect(store.counts(a.id)).toEqual({ lines: 0, suggestions: 0, notes: 0 });
     expect(store.note(a.id, 'mias')).toBeNull();
     expect(store.search('presupuesto').map((h) => h.meetingId)).toEqual([b.id]);
     // The other meeting is untouched.
-    expect(store.counts(b.id)).toEqual({ lines: 1, suggestions: 1 });
+    expect(store.counts(b.id)).toEqual({ lines: 1, suggestions: 1, notes: 2 });
     expect(store.note(b.id, 'mias')).toBe('llevar la propuesta');
   });
 

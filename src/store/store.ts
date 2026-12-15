@@ -18,7 +18,7 @@ export interface Meeting {
   /** null while it is in progress. */
   endedAt: number | null;
   guests: string[];
-  /** The AI note-taker of Phase 7: on or off for this meeting. */
+  /** The AI note-taker of Phase 7: on or off for this meeting (off unless asked: entry 96). */
   annotator: boolean;
 }
 
@@ -58,6 +58,8 @@ export interface SearchHit {
 export interface MeetingCounts {
   lines: number;
   suggestions: number;
+  /** Notes with something written: «Mis notas», «Notas de Pista», or both (Phase 7). */
+  notes: number;
 }
 
 const SCHEMA = `
@@ -176,7 +178,7 @@ export class Store {
   startMeeting(o: { startedAt: number; title?: string; mode?: MeetingMode; annotator?: boolean }): Meeting {
     const title = o.title ?? defaultTitle(o.startedAt);
     const mode = o.mode ?? 'consultoria';
-    const annotator = o.annotator ?? true;
+    const annotator = o.annotator ?? false;
     const r = this.db
       .prepare('INSERT INTO meetings (title, mode, started_at, annotator) VALUES (?, ?, ?, ?)')
       .run(title, mode, o.startedAt, annotator ? 1 : 0);
@@ -234,7 +236,8 @@ export class Store {
   counts(id: number): MeetingCounts {
     const n = (table: string) =>
       Number((this.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE meeting_id = ?`).get(id) as Row).n);
-    return { lines: n('lines'), suggestions: n('suggestions') };
+    const notes = Number((this.db.prepare("SELECT count(*) AS n FROM notes WHERE meeting_id = ? AND trim(body) <> ''").get(id) as Row).n);
+    return { lines: n('lines'), suggestions: n('suggestions'), notes };
   }
 
   // ---- Lines ----
@@ -302,7 +305,7 @@ export class Store {
     }));
   }
 
-  // ---- Notes (Phase 7) and documents (Phase 9): only what their tests need for now ----
+  // ---- Notes (Phase 7) and documents (Phase 9) ----
 
   setNote(meetingId: number, kind: NoteKind, body: string, at: number): void {
     this.db

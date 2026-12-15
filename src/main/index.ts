@@ -7,18 +7,25 @@
 //                          not in the user's base; without it, in memory. In the test mode the meeting starts by itself.
 //   --terminar-en=40       with --test-audio: «Terminar» at that second, and a new meeting 2 s later
 //   --salir-en=70          with --test-audio: quits Pista at that second, with the meeting open
-//   --capturable           development only: lets screenshots see the overlay (for documentation)
+//   --anotador             with --test-audio: the AI note-taker on (Phase 7); without it, off, as the first time
+//   --anotar-cada=30       with --test-audio: a pass of the note-taker every 30 s with new lines (90 s otherwise)
+//   --mis-notas="texto"    with --test-audio: «Mis notas» written before ▶; they move into the meeting when it starts
+//   --probar-foco=20       with --test-audio: at that second, writes in «Mis notas» with the overlay focused and sends a
+//                          real Ctrl+Alt+Enter from Windows, to check the global shortcuts while the notebook has focus
+//   --capturable          development only: lets screenshots see the overlay (for documentation)
 //   --bienvenida           opens the welcome again, even if it was already done
 //   --al-iniciar           Windows opened it at sign-in: starts hidden, with no meeting (tray.ts)
 // Pista opens with no meeting and hears nothing until ▶ (entry 81). Each meeting is saved in %APPDATA%\pista\pista.db.
 // Keys: the ones saved from the overlay; in development PISTA_KEY_GROQ and PISTA_KEY_ANTHROPIC also work
 // (scripts/con-claves.ps1 loads them for one command).
 import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, screen, session, shell } from 'electron';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BET_SILENCE_MS } from '../audio/segmenter';
 import { anthropicBrain, checkAnthropicKey } from '../brain/anthropic';
 import { Asker } from '../brain/ask';
+import { Notetaker, type PassInfo } from '../brain/notetaker';
 import type { Turn } from '../brain/prompt';
 import { BrainError, costUsd, type Brain } from '../brain/provider';
 import { Warmer } from '../brain/warm';
@@ -28,7 +35,9 @@ import { cleanTranscript } from '../stt/filters';
 import { checkGroqKey, GROQ_WARM_URL, GroqError, transcribeGroq } from '../stt/groq';
 import { words } from '../stt/text';
 import { Transcriber } from '../stt/transcriber';
+import { carryDraft, NotesDraft, PrefsFile } from '../store/local';
 import { Store } from '../store/store';
+import { countNotes, NOTE_SECTIONS, parseNotes } from '../shared/notes';
 import type {
   EngineCommand,
   EngineConfig,
@@ -63,6 +72,8 @@ const testSecond = (k: string) => {
 };
 const endAt = testSecond('terminar-en');
 const quitAt = testSecond('salir-en');
+const annotateEvery = testSecond('anotar-cada');
+const focusAt = testSecond('probar-foco');
 const capturable = process.argv.includes('--capturable') && !app.isPackaged;
 /** Opened by Windows at sign-in: nothing shows and nothing is heard until the user asks (entry 70). */
 let startHidden = process.argv.includes(STARTUP_ARG);
@@ -85,6 +96,13 @@ if (!fs.existsSync(dataDir) && fs.existsSync(oldDataDir)) {
 app.setPath('userData', fs.existsSync(dataDir) || !fs.existsSync(oldDataDir) ? dataDir : oldDataDir);
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 if (!app.requestSingleInstanceLock()) app.quit();
+
+// Next to pista.db (Phase 7): the switch of the note-taker and the draft of «Mis notas» before ▶. The test mode keeps
+// both in memory, so it never touches the user's files.
+const prefs = new PrefsFile(testDir ? null : path.join(app.getPath('userData'), 'preferencias.json'));
+if (testDir) prefs.set({ annotator: process.argv.includes('--anotador') });
+const draft = new NotesDraft(testDir ? null : path.join(app.getPath('userData'), 'borrador-notas.json'));
+if (testDir && arg('mis-notas')) draft.set(arg('mis-notas')!);
 
 let overlay: BrowserWindow | null = null;
 let engine: BrowserWindow | null = null;
@@ -117,6 +135,8 @@ const state: OverlayState = {
   brain: 'needs-key',
   brainProblem: null,
   askKey: false,
+  annotator: prefs.get().annotator,
+  notesProblem: null,
 };
 
 const toOverlay = (e: OverlayEvent) => overlay?.webContents.send('overlay:event', e);
@@ -174,6 +194,106 @@ function save<T>(what: string, fn: (s: Store) => T): T | null {
   }
 }
 
+// ---- Notes (Phase 7, entry 82): «Mis notas» and «Notas de Pista». ----
+
+/** «Mis notas» as the notebook shows them now: the draft before ▶, or the notes of the meeting in progress. «Sugerir»
+ *  reads them from here, so they count even before they are saved. */
+let myNotes = draft.get();
+let myNotesTimer: ReturnType<typeof setTimeout> | null = null;
+/** Saved this long after the last change in the notebook. */
+const MY_NOTES_SAVE_MS = 500;
+/** Generous for a notebook; it only keeps a pasted novel from growing the base and the prompt without end. */
+const MY_NOTES_MAX = 20_000;
+
+function setMyNotes(text: string) {
+  myNotes = text.slice(0, MY_NOTES_MAX);
+  if (myNotesTimer) clearTimeout(myNotesTimer);
+  myNotesTimer = setTimeout(saveMyNotes, MY_NOTES_SAVE_MS);
+}
+
+/** Saves «Mis notas» where they belong now: with the meeting in progress, or in the draft before ▶. */
+function saveMyNotes() {
+  if (myNotesTimer) clearTimeout(myNotesTimer);
+  myNotesTimer = null;
+  const m = state.meeting;
+  if (m) {
+    if (m.id > 0) save('tus notas', (s) => s.setNote(m.id, 'mias', myNotes, Date.now()));
+    return;
+  }
+  try {
+    draft.set(myNotes);
+  } catch (err) {
+    log('no pude guardar el borrador de tus notas:', (err as Error).message);
+  }
+}
+
+/** «Notas de Pista» of the meeting in progress, as kept; '' with no meeting. */
+let aiNotes = '';
+/** The note-taker's passes, for the summary of the test mode. */
+const notePasses: (PassInfo & { costUsd: number })[] = [];
+
+const notetaker = new Notetaker(
+  null,
+  {
+    onNotes: (meetingId, notes, text) => {
+      if (meetingId > 0) save('las notas de Pista', (s) => s.setNote(meetingId, 'ia', text, Date.now()));
+      if (state.meeting?.id === meetingId) {
+        aiNotes = text;
+        toOverlay({ type: 'ai-notes', text, fresh: true });
+        if (state.notesProblem) {
+          state.notesProblem = null;
+          pushState();
+        }
+        log(`anotador: ${countNotes(notes)} notas`);
+        return;
+      }
+      // A late pass of a meeting that already ended: saved with it, not shown in the next one (like keepLate).
+      log(`(notas tardías, guardadas en la reunión ${meetingId}) ${countNotes(notes)} notas`);
+      if (meetingId > 0 && state.saved?.id === meetingId) {
+        const notesNow = save('el resumen', (s) => s.counts(meetingId).notes);
+        if (notesNow !== null) state.saved = { ...state.saved, notes: notesNow };
+        pushState();
+      }
+    },
+    onPass: (p) => {
+      const cost = brain ? costUsd(brain, p.usage) : 0;
+      notePasses.push({ ...p, costUsd: cost });
+      log(`anotador: pasada con ${p.lines} frases nuevas, ${p.ms} ms, ${cost.toFixed(5)} USD${p.cut ? ' (cortada en su tope)' : ''}`);
+    },
+    onProblem: (e, meetingId) => {
+      log('problema del anotador:', e.message);
+      const raw = (e as Error & { raw?: string }).raw;
+      if (testDir && raw !== undefined) log(`  respuesta del anotador (${raw.length} caracteres): ${JSON.stringify(raw.slice(0, 600))}`);
+      if (e instanceof BrainError && e.kind === 'key') {
+        state.brainProblem = e.message;
+        useBrainKey(null);
+      }
+      if (state.meeting?.id === meetingId) {
+        state.notesProblem = e.message;
+        pushState();
+      }
+    },
+  },
+  annotateEvery ? { everyMs: annotateEvery * 1000 } : {},
+);
+notetaker.setOn(state.annotator);
+
+/** The switch «Anotador IA»: remembered for the next meetings, and kept with the meeting in progress. */
+function setAnnotator(on: boolean) {
+  state.annotator = on;
+  try {
+    prefs.set({ annotator: on });
+  } catch (err) {
+    log('no pude guardar el interruptor del anotador:', (err as Error).message);
+  }
+  notetaker.setOn(on);
+  const m = state.meeting;
+  if (m && m.id > 0) save('el anotador', (s) => s.setAnnotator(m.id, on));
+  if (!on) state.notesProblem = null;
+  log(on ? 'anotador prendido' : 'anotador apagado');
+  pushState();
+}
+
 /** Pista hears the meeting: there is one and it is not paused. While «Terminar» saves the last phrase it still
  *  listens, so that phrase can be closed and transcribed. */
 const listening = () => !!state.meeting && !state.paused;
@@ -216,16 +336,25 @@ function clearMeetingView() {
 /** ▶ with no meeting, or Ctrl+Alt+M. */
 function startMeeting() {
   if (state.meeting) return;
+  // The draft of «Mis notas» is saved as it is now, before it moves into the meeting.
+  saveMyNotes();
   const startedAt = Date.now();
-  const m = save('la reunión', (s) => s.startMeeting({ startedAt }));
+  const m = save('la reunión', (s) => s.startMeeting({ startedAt, annotator: state.annotator }));
   // Even if the base failed, the meeting goes on: it is only not saved.
   const meeting: MeetingNow = m ? { id: m.id, title: m.title, startedAt } : { id: -startedAt, title: 'Reunión', startedAt };
+  // What was written before ▶ becomes the notes of this meeting (entry 89); the notebook keeps showing it.
+  const carried = m ? save('tus notas', (s) => carryDraft(draft, s, m.id, startedAt)) : null;
+  if (carried) log(`tus notas de antes del ▶ pasan a la reunión (${carried.length} caracteres)`);
   state.meeting = meeting;
   state.paused = false;
   state.saved = null;
   state.askKey = false;
+  state.notesProblem = null;
   suggestAfterKey = false;
   clearMeetingView();
+  aiNotes = '';
+  toOverlay({ type: 'ai-notes', text: '', fresh: false });
+  notetaker.start(meeting.id);
   // The phrases count their seconds from here, like the clock of the bar.
   command('restart');
   log(`reunión ${meeting.id} empezada: ${meeting.title}`);
@@ -237,6 +366,9 @@ function startMeeting() {
 /** How long «Terminar» waits for the transcriptions still on their way; quitting Pista waits less. */
 const END_WAIT_MS = 9000;
 const END_WAIT_QUIT_MS = 3000;
+/** How long «Terminar» waits for the note-taker's last pass; what comes later is still saved with the meeting. */
+const END_NOTES_WAIT_MS = 8000;
+const END_NOTES_WAIT_QUIT_MS = 3000;
 let endingNow: Promise<void> | null = null;
 function endMeeting(): Promise<void> {
   // Asked twice (the panel and quitting at once): both wait for the same close.
@@ -256,13 +388,27 @@ async function closeMeeting(): Promise<void> {
   syncListening();
   await Promise.race([transcriber.idle(), new Promise((r) => setTimeout(r, quitting ? END_WAIT_QUIT_MS : END_WAIT_MS))]);
   save('el fin de la reunión', (s) => s.endMeeting(m.id, endedAt));
-  const counts = save('el resumen', (s) => s.counts(m.id)) ?? { lines: lines.length, suggestions: asker?.suggestions.length ?? 0 };
+  // The note-taker's last pass, with the lines it had not seen yet.
+  await notetaker.finish(quitting ? END_NOTES_WAIT_QUIT_MS : END_NOTES_WAIT_MS);
+  saveMyNotes();
+  const counts = save('el resumen', (s) => s.counts(m.id)) ?? {
+    lines: lines.length,
+    suggestions: asker?.suggestions.length ?? 0,
+    notes: (myNotes.trim() ? 1 : 0) + (aiNotes ? 1 : 0),
+  };
   state.saved = { ...m, endedAt, ...counts };
   state.meeting = null;
   state.paused = false;
   state.ending = false;
   clearMeetingView();
-  log(`reunión ${m.id} terminada: ${counts.lines} frases y ${counts.suggestions} sugerencias, ${Math.round((endedAt - m.startedAt) / 1000)} s`);
+  // «Mis notas» stay with the meeting; the notebook starts empty for the next one.
+  myNotes = '';
+  aiNotes = '';
+  toOverlay({ type: 'my-notes', text: '' });
+  toOverlay({ type: 'ai-notes', text: '', fresh: false });
+  log(
+    `reunión ${m.id} terminada: ${counts.lines} frases, ${counts.suggestions} sugerencias y ${counts.notes} notas, ${Math.round((endedAt - m.startedAt) / 1000)} s`,
+  );
   syncListening();
 }
 
@@ -333,6 +479,8 @@ function useBrainKey(k: string | null) {
   } else if (state.brain !== 'skipped') {
     state.brain = 'needs-key';
   }
+  // The note-taker uses the same key; without one it makes no call.
+  notetaker.setBrain(brain);
   syncWarmer();
   pushState();
 }
@@ -391,7 +539,10 @@ async function suggest(from: string, onWait?: (ms: number) => void): Promise<Sug
     onWait?.(waited);
     return turns();
   });
-  return asker.ask(history);
+  // «Mis notas» go as context (entry 82), as the notebook says them at this moment.
+  const notes = myNotes.trim();
+  if (notes) log(`sugerir: con tus notas (${notes.length} caracteres)`);
+  return asker.ask(history, notes ? { notes } : undefined);
 }
 
 const transcriber = new Transcriber(null, {
@@ -424,6 +575,7 @@ const transcriber = new Transcriber(null, {
     lines.push(line);
     const row = save('la frase', (st) => st.addLine(m.id, line));
     if (row !== null) rowOf.set(line.id, row);
+    notetaker.add({ id: line.id, speaker: line.speaker, text: line.text });
     if (verdict.bet) verdict.bet.lineId = line.id;
     const how = verdict.bet ? 'apuesta, ' : '';
     log(`${job.speaker === 'yo' ? 'Yo   ' : 'Ellos'} ${job.start.toFixed(1)}–${job.end.toFixed(1)}s (${how}groq ${ms} ms, visible ${silence + waited} ms tras callar): ${clean}`);
@@ -459,8 +611,9 @@ function keepLate(heardIn: number | undefined, job: { speaker: Speaker; start: n
   log(`(llegó tarde, guardada en la reunión ${heardIn}) ${job.speaker} ${job.start.toFixed(1)}s «${clean}»`);
 }
 
-/** Lines that leave the overlay leave the base too. */
+/** Lines that leave the overlay leave the base too, and the note-taker's queue if they were still waiting there. */
 function forget(ids: number[]) {
+  notetaker.remove(ids);
   const rows = ids.flatMap((id) => {
     const row = rowOf.get(id);
     rowOf.delete(id);
@@ -528,6 +681,7 @@ function onEngine(e: EngineEvent) {
             log(`salir (prueba) a los ${quitAt} s, con la reunión abierta`);
             app.quit();
           }, quitAt * 1000 + 200);
+        if (focusAt) setTimeout(() => void probeFocus(), focusAt * 1000 + 200);
       }
       break;
     case 'flushed':
@@ -591,6 +745,54 @@ async function pressForTest(at: number) {
   else log(`sugerencia a los ${at} s: la canceló una pulsación más nueva`);
 }
 
+/** How many times the global Ctrl+Alt+Enter fired (the focus probe counts on it). */
+let shortcutHits = 0;
+/** What the focus probe found, for the summary. */
+let focusProbe: Record<string, unknown> | null = null;
+
+/** Test mode: «Mis notas» get the focus and some text, and Windows sends a real Ctrl+Alt+Enter. The global shortcut
+ *  must still win while the notebook is focused, and the overlay must stay out of captures. */
+async function probeFocus() {
+  if (!overlay) return;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const js = <T>(code: string) => overlay!.webContents.executeJavaScript(code) as Promise<T>;
+  log('probar foco: escribo en «Mis notas» y pulso Ctrl+Alt+Enter de verdad');
+  overlay.show();
+  overlay.focus();
+  await wait(300);
+  await js(`document.querySelector('[role=tab][data-tab=notes]')?.click()`);
+  await wait(300);
+  await js(`document.querySelector('[role=tab][data-seg=mine]')?.click()`);
+  await wait(300);
+  const hasNotebook = await js<boolean>(`(() => { const t = document.querySelector('textarea.notebook'); t?.focus(); return !!t; })()`);
+  const before = myNotes;
+  overlay.webContents.insertText(' Probando el foco.');
+  await wait(MY_NOTES_SAVE_MS + 400);
+  const focused = overlay.isFocused();
+  const typed = myNotes !== before && myNotes.endsWith('Probando el foco.');
+  const hits = shortcutHits;
+  // SendKeys: ^ is Ctrl and % is Alt. A hotkey of Windows: whatever window has the focus, Pista gets it first.
+  await new Promise<void>((r) =>
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^%{ENTER}')"],
+      () => r(),
+    ),
+  );
+  await wait(600);
+  const value = await js<string>(`document.querySelector('textarea.notebook')?.value ?? ''`);
+  focusProbe = {
+    cuaderno: hasNotebook,
+    ventanitaConFoco: focused,
+    textoLlegoAMain: typed,
+    atajoFunciono: shortcutHits > hits,
+    // The Enter of the shortcut must not reach the notebook.
+    cuadernoSinSaltoNuevo: !value.endsWith('\n'),
+    invisibleEnCapturas: !capturable && (overlay.isContentProtected?.() ?? null),
+  };
+  log('probar foco:', JSON.stringify(focusProbe));
+}
+
 async function finishTest() {
   await transcriber.idle();
   const deadline = Date.now() + 15_000;
@@ -612,7 +814,17 @@ async function finishTest() {
   // The meeting ends like with «Terminar», and the summary says what the base kept.
   await endMeeting();
   const saved = state.saved;
-  const kept = saved && store && saved.id > 0 ? { lines: store.lines(saved.id), suggestions: store.suggestions(saved.id) } : null;
+  const kept =
+    saved && store && saved.id > 0
+      ? {
+          lines: store.lines(saved.id),
+          suggestions: store.suggestions(saved.id),
+          mine: store.note(saved.id, 'mias'),
+          ai: store.note(saved.id, 'ia'),
+          annotator: store.meeting(saved.id)?.annotator ?? null,
+        }
+      : null;
+  const aiKept = kept?.ai ? parseNotes(kept.ai).notes : null;
   warmer.stop();
   earWarmer.stop();
   const summary = {
@@ -638,8 +850,24 @@ async function finishTest() {
             // for, or a suggestion saved twice.
             sugerenciasCoinciden:
               (stats?.calls ?? 0) === presses.length && kept.suggestions.length === presses.filter((p) => p.sugerencia && !p.sugerencia.error).length,
+            misNotas: kept.mine,
           }
         : null,
+    // The AI note-taker (Phase 7): its passes, what they cost, and the «ia» note the base kept.
+    anotador: {
+      prendido: state.annotator,
+      enLaReunion: kept?.annotator ?? null,
+      cadaS: annotateEvery ?? 90,
+      llamadas: notetaker.stats.calls,
+      pasadas: notePasses.map((p) => ({ frases: p.lines, ms: p.ms, costoUsd: +p.costUsd.toFixed(5), cortada: p.cut })),
+      fallidas: notetaker.stats.failed,
+      sinMedir: notetaker.stats.unmeasured,
+      costoUsd: +notetaker.costUsd.toFixed(5),
+      notaIa: aiKept
+        ? { puntos: countNotes(aiKept), secciones: Object.fromEntries(NOTE_SECTIONS.map((s) => [s, aiKept[s].length])), texto: kept!.ai }
+        : null,
+    },
+    foco: focusProbe,
   };
   const out = path.join(testDir!, 'resultado.json');
   fs.writeFileSync(out, JSON.stringify(summary, null, 2));
@@ -649,6 +877,10 @@ async function finishTest() {
     log(
       `reunión guardada: ${summary.reunion.lineasGuardadas} frases (${summary.reunion.lineasCoinciden ? 'coinciden' : 'NO coinciden'} con la transcripción) y ${summary.reunion.sugerenciasGuardadas.length} sugerencias (${summary.reunion.sugerenciasCoinciden ? 'una por pulsación' : 'NO coinciden con las pulsaciones'})`,
     );
+  const a = summary.anotador;
+  log(
+    `anotador ${a.prendido ? 'prendido' : 'apagado'}: ${a.llamadas} llamadas, ${a.pasadas.length} pasadas, ${a.costoUsd} USD; nota «ia» en la base: ${a.notaIa ? `${a.notaIa.puntos} puntos` : 'no'}; «Mis notas»: ${summary.reunion?.misNotas ? 'sí' : 'no'}`,
+  );
   log(`resumen en ${out}`);
   app.quit();
 }
@@ -667,6 +899,7 @@ function command(c: EngineCommand) {
 function setPaused(p: boolean) {
   if (!state.meeting) return;
   state.paused = p;
+  notetaker.setPaused(p);
   log(p ? 'en pausa' : 'escuchando');
   syncListening();
 }
@@ -722,6 +955,8 @@ function wireIpc() {
     pushState();
     lines.forEach((line) => toOverlay({ type: 'line', line }));
     if (asker) toOverlay({ type: 'suggestions', list: asker.suggestions });
+    toOverlay({ type: 'my-notes', text: myNotes });
+    toOverlay({ type: 'ai-notes', text: aiNotes, fresh: false });
     if (startHidden) startHidden = false;
     else if (overlay && !overlay.isVisible() && !welcome) void fadeIn(overlay);
   });
@@ -771,6 +1006,8 @@ function wireIpc() {
   ipcMain.on('overlay:open-keys', () => void shell.openExternal('https://console.groq.com/keys'));
   ipcMain.on('overlay:open-brain-keys', () => void shell.openExternal('https://console.anthropic.com/settings/keys'));
   ipcMain.on('overlay:copy', (_e, text: string) => clipboard.writeText(String(text ?? '')));
+  ipcMain.on('overlay:set-notes', (_e, text: string) => setMyNotes(String(text ?? '')));
+  ipcMain.on('overlay:set-annotator', (_e, on: boolean) => setAnnotator(!!on));
   ipcMain.on('overlay:show-welcome', () => {
     if (welcome) return welcome.focus();
     // Its audio test would otherwise leave a silent gap in the meeting: the meeting pauses, and says so.
@@ -847,7 +1084,15 @@ function wireShortcuts() {
     ['CommandOrControl+Alt+H', toggleOverlay],
     ['CommandOrControl+Alt+M', playPause],
     // Not Ctrl+Enter: in Teams and Slack that sends the message (entry 80).
-    ['CommandOrControl+Alt+Enter', () => void suggest('atajo')],
+    [
+      'CommandOrControl+Alt+Enter',
+      () => {
+        shortcutHits++;
+        const s = suggest('atajo');
+        // In the test mode a press of the shortcut counts like the others, so «una sugerencia por pulsación» holds.
+        if (testDir) void s.then((sugerencia) => presses.push({ en: -1, esperaMs: 0, sugerencia }));
+      },
+    ],
   ];
   for (const [acc, fn] of keys) if (!globalShortcut.register(acc, fn)) log(`no pude registrar el atajo ${acc}`);
 }
@@ -894,6 +1139,9 @@ app.on('before-quit', (e) => {
 });
 
 app.on('will-quit', () => {
+  // «Mis notas» written in the last half second (the draft, with no meeting) are not lost.
+  if (myNotesTimer) saveMyNotes();
+  notetaker.stop();
   warmer.stop();
   earWarmer.stop();
   globalShortcut.unregisterAll();
