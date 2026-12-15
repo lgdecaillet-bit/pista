@@ -4,7 +4,8 @@
 // the people named, a summary, key points, decisions, commitments and open questions. No brand (that is Phase 10).
 //
 // No Electron here: main hands in the meeting and gets the brief, or the problem, through the events.
-import { formatBrief, parseBrief, plainText, type Brief } from '../shared/brief';
+import { formatBrief, parseBrief, plainText, sameName, type Brief } from '../shared/brief';
+import { profileBlock, type Profile } from '../shared/profile';
 import type { Speaker } from '../shared/ipc';
 import { NO_USAGE, addUsage, costUsd, type Brain, type Usage } from './provider';
 
@@ -41,6 +42,10 @@ export interface BriefInput {
   mine: string;
   /** «Notas de Pista», as kept (shared/notes.ts). */
   ai: string;
+  /** What «Yo» wanted to get out of it (Phase 10a); '' if they skipped it. */
+  goal?: string;
+  /** The user's profile, as it is now (Phase 10a). */
+  profile?: Profile | null;
 }
 
 export interface BriefResult {
@@ -76,8 +81,8 @@ Formato, siempre igual: estos siete títulos, en este orden, cada uno en su prop
 
 Qué va en cada uno:
 - Título sugerido: una sola línea, de 3 a 8 palabras, que diga de qué fue la reunión. Sin fecha ni comillas.
-- Participantes: las personas que se nombran por su nombre en la transcripción o en las notas, una por línea con «- », escritas como se dijeron. No pongas «Yo» ni «Ellos», ni a alguien de quien solo se sabe el cargo.
-- Resumen: de 3 a 5 líneas de texto corrido, sin puntos: de qué se habló, qué se buscaba y en qué quedó.
+- Participantes: las personas que se nombran por su nombre en la transcripción o en las notas, una por línea con «- », escritas como se dijeron. No pongas «Yo» ni «Ellos», ni a alguien de quien solo se sabe el cargo. A «Yo» no lo pongas aunque sepas su nombre por su perfil.
+- Resumen: de 3 a 5 líneas de texto corrido, sin puntos: de qué se habló, qué se buscaba y en qué quedó. Si «Yo» anotó un objetivo, di si se logró o hasta dónde se llegó.
 - Puntos clave: lo más importante que se dijo, en puntos con «- ». Ocho como mucho.
 - Decisiones: solo lo que se decidió de verdad, en puntos con «- ». Una idea o una propuesta no es una decisión.
 - Compromisos: quién hace qué y para cuándo, en puntos así: «- Quién: qué (cuándo)». A «Yo» llámalo «Tú». Si falta quién o cuándo, escribe «___» en su lugar.
@@ -87,6 +92,7 @@ Reglas:
 - Solo lo que se dijo. Nunca inventes nombres, cifras ni fechas. Una fecha dicha como «el viernes» queda «el viernes».
 - Si una sección no tiene nada, deja solo su título: no escribas «ninguna» ni «no hubo».
 - Las notas de «Yo» y las de Pista ayudan a entender, pero manda la transcripción: si se contradicen, sigue la transcripción.
+- El perfil de «Yo», si lo hay, sirve para entender quién es y qué ofrece. No pongas en el brief nada del perfil que no se haya dicho en la reunión.
 - La transcripción sale de un reconocimiento de voz y puede tener errores. Lo que no se entiende, no lo uses.
 - Escribe en el idioma de la reunión; los títulos van siempre tal cual.
 - Responde solo con el brief: nada antes ni después.`;
@@ -116,9 +122,12 @@ export function briefContext(i: BriefInput): string {
     `Reunión: ${i.title}`,
     `Fecha: ${whenText(i)}`,
     `Invitados que anotó «Yo»: ${i.guests.length ? i.guests.join(', ') : '(ninguno)'}`,
+    ...(i.goal?.trim() ? [`Objetivo que anotó «Yo» al empezar: ${i.goal.trim()}`] : []),
     `Notas de «Yo» («Mis notas»):\n${i.mine.trim() || '(no escribió notas)'}`,
     `Notas de Pista (las tomó el anotador durante la reunión):\n${i.ai.trim() || '(no hay)'}`,
   ];
+  const profile = profileBlock(i.profile);
+  if (profile) parts.unshift(profile);
   return parts.join('\n\n');
 }
 
@@ -299,7 +308,9 @@ export class BriefMaker {
       // Names only if they were said or written in this meeting: the AI must not invent anyone.
       const source = [input.title, input.guests.join(' '), input.mine, input.ai, ...input.lines.map((l) => l.text)].join(' ');
       const droppedNames = brief.participants.filter((p) => !namedInMeeting(p, source));
-      brief.participants = brief.participants.filter((p) => namedInMeeting(p, source));
+      // «Yo» is never a participant, even when the profile gives the name.
+      const me = input.profile?.name.trim() ?? '';
+      brief.participants = brief.participants.filter((p) => namedInMeeting(p, source) && !(me && sameName(p, me)));
       this.stats.made++;
       this.events.onBrief(job.meetingId, {
         meetingId: job.meetingId,

@@ -134,12 +134,16 @@ export function Conexiones({ state, editFirst }: { state: OverlayState; editFirs
           <State ok text="Siempre" />
         </div>
         <div className="kbd-row">
-          A Claude solo va texto cuando pulsas Sugerir o Generar brief
+          A Claude solo va texto cuando pulsas Sugerir, Generar brief o Resumir
           <State ok text="Siempre" />
         </div>
         <div className="kbd-row">
           Anotador IA: manda la reunión a Claude cada 90 s
           <State ok={!state.annotator} text={state.annotator ? 'Prendido' : 'Apagado'} />
+        </div>
+        <div className="kbd-row">
+          Tu perfil y el objetivo van solo con esos pedidos y el anotador
+          <State ok text="Siempre" />
         </div>
         <div className="kbd-row">
           Sin reunión o en pausa no se escucha ni se transcribe

@@ -70,6 +70,7 @@ export function meetingDetail(store: Store, id: number, liveId: number | null): 
     ...rest,
     transcript: store.lines(id).map((l) => ({ id: l.id, speaker: l.speaker, start: l.start, text: l.text })),
     suggestions: store.suggestions(id).map((s) => ({ id: s.id, at: s.at, question: s.question, text: s.text, model: s.model })),
+    goal: store.note(id, 'objetivo') ?? '',
     mine: store.note(id, 'mias') ?? '',
     ai: store.note(id, 'ia') ?? '',
     brief: briefOf(store, id),
@@ -96,7 +97,8 @@ export function briefInput(store: Store, id: number, liveId: number | null): { o
   const ai = store.note(id, 'ia') ?? '';
   if (!lines.length && !mine.trim() && !ai.trim())
     return { ok: false, message: 'Esta reunión no tiene transcripción ni notas: no hay con qué armar un brief.' };
-  return { ok: true, input: { title: m.title, startedAt: m.startedAt, endedAt: m.endedAt, guests: m.guests, lines, mine, ai } };
+  const goal = store.note(id, 'objetivo') ?? '';
+  return { ok: true, input: { title: m.title, startedAt: m.startedAt, endedAt: m.endedAt, guests: m.guests, lines, mine, ai, goal } };
 }
 
 /** «martes 15 dic 2026, 11:02–11:05 (3 min)», or «…desde las 11:02 (en curso)». */
@@ -110,6 +112,10 @@ export function meetingWhen(m: { startedAt: number; endedAt: number | null }): s
 /** A title as it is kept: one line, without spaces around, up to TITLE_MAX characters. '' is not a title. */
 export const cleanTitle = (t: string) => oneLine(String(t ?? '')).slice(0, TITLE_MAX).trim();
 
+export const GOAL_MAX = 300;
+/** A goal as it is kept (Phase 10a): one line, up to GOAL_MAX characters. '' is «no goal». */
+export const cleanGoal = (t: unknown) => oneLine(typeof t === 'string' ? t : '').slice(0, GOAL_MAX).trim();
+
 /** Guests as they are kept: one line each, no empty ones, no repeats (accents and case aside), up to GUESTS_MAX. */
 export function cleanGuests(list: unknown[]): string[] {
   const out: string[] = [];
@@ -120,7 +126,7 @@ export function cleanGuests(list: unknown[]): string[] {
   return out.slice(0, GUESTS_MAX);
 }
 
-/** The title and the guests are edited from the Central, also for the meeting in progress. */
+/** The title, the guests and the goal are edited from the Central, also for the meeting in progress. */
 export function updateMeeting(store: Store, id: number, patch: MeetingPatch): CentralResult {
   if (!store.meeting(id)) return { ok: false, message: GONE };
   if (patch.title !== undefined) {
@@ -128,6 +134,7 @@ export function updateMeeting(store: Store, id: number, patch: MeetingPatch): Ce
     if (!title) return { ok: false, message: 'El título no puede quedar vacío.' };
     store.renameMeeting(id, title);
   }
+  if (patch.goal !== undefined) store.setNote(id, 'objetivo', cleanGoal(patch.goal), Date.now());
   if (patch.guests !== undefined) {
     if (!Array.isArray(patch.guests)) return { ok: false, message: 'Los invitados no se pudieron leer.' };
     store.setGuests(id, cleanGuests(patch.guests));
@@ -149,6 +156,7 @@ export function meetingMarkdown(store: Store, id: number): string | null {
   if (!d) return null;
   const out: string[] = [`# ${d.title}`, '', `- **Fecha:** ${meetingWhen(d)}`];
   if (d.guests.length) out.push(`- **Invitados:** ${d.guests.join(', ')}`);
+  if (d.goal.trim()) out.push(`- **Objetivo:** ${d.goal.trim()}`);
 
   // The brief goes on top (Phase 9): it is what someone reads first.
   out.push('', '## Brief', '');

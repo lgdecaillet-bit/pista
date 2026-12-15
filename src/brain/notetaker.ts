@@ -11,6 +11,7 @@
 import { NOTE_HINTS, NOTE_SECTIONS, emptyNotes, formatNotes, mergeNotes, type Notes } from '../shared/notes';
 import type { Speaker } from '../shared/ipc';
 import { BrainError, NO_USAGE, addUsage, costUsd, type Brain, type Usage } from './provider';
+import { profileBlock, type Profile } from '../shared/profile';
 
 export interface NotetakerOptions {
   /** A pass every this long, if there are new lines. */
@@ -65,6 +66,7 @@ export interface NotetakerEvents {
 
 interface Session {
   meetingId: number;
+  context: NotesContext;
   notes: Notes;
   pending: NoteLine[];
   /** The last lines already sent, as context for the next pass. */
@@ -83,7 +85,17 @@ interface Session {
 
 const NAME: Record<Speaker, string> = { yo: 'Yo', ellos: 'Ellos' };
 
-const RULES = `Eres el anotador de Pista. Durante una reunión en vivo llevas las notas de «Yo», la persona a la que ayudas, que está haciendo una consultoría: entiende un problema de «Ellos» para proponer cómo resolverlo. Recibes las notas que llevas hasta ahora y las frases nuevas de la transcripción. Devuelves las notas completas, actualizadas.
+/** What the note-taker knows of «Yo» before the meeting (Phase 10a): the profile and what they want to get out of it. */
+export interface NotesContext {
+  profile?: Profile | null;
+  goal?: string;
+}
+
+const WORK = 'que está haciendo una consultoría: entiende un problema de «Ellos» para proponer cómo resolverlo';
+/** With «Personal» (entry 115) the business focus goes: the sections stay, read for a meeting of their own life. */
+const PERSONAL = 'en una reunión de su vida personal (un trámite, una cita, una entrevista): entiende qué pasa y qué hay que hacer';
+
+const RULES = `Eres el anotador de Pista. Durante una reunión en vivo llevas las notas de «Yo», la persona a la que ayudas, ${WORK}. Recibes las notas que llevas hasta ahora y las frases nuevas de la transcripción. Devuelves las notas completas, actualizadas.
 
 Formato, siempre igual: estos seis títulos, en este orden, cada uno en su propia línea y empezando con «## »:
 ${NOTE_SECTIONS.map((s) => `## ${s}: ${NOTE_HINTS[s]}`).join('\n')}
@@ -98,8 +110,13 @@ Reglas:
 - La transcripción sale de un reconocimiento de voz y puede tener errores. Si una frase no se entiende, no la anotes.
 - Responde solo con las notas: nada antes ni después.`;
 
-export function notesSystemPrompt(): string {
-  return RULES;
+export function notesSystemPrompt(ctx?: NotesContext): string {
+  const profile = profileBlock(ctx?.profile);
+  const goal = ctx?.goal?.trim();
+  const rules = ctx?.profile?.use === 'personal' && profile ? RULES.replace(WORK, PERSONAL) : RULES;
+  if (!profile && !goal) return rules;
+  const known = [profile, goal ? `Lo que «Yo» quiere lograr en esta reunión: ${goal}` : ''].filter(Boolean).join('\n\n');
+  return `${rules}\n\nLo que sabes de «Yo» antes de la reunión. Úsalo para entender y ordenar lo que se dice, no para anotarlo: en las notas va solo lo que se dijo.\n\n${known}`;
 }
 
 const said = (lines: NoteLine[]) => lines.map((l) => `${NAME[l.speaker]}: ${l.text}`).join('\n');
@@ -177,10 +194,11 @@ export class Notetaker {
   }
 
   /** A meeting starts: a new session, with the notes it may already have. */
-  start(meetingId: number, notes: Notes = emptyNotes()): void {
+  start(meetingId: number, notes: Notes = emptyNotes(), context: NotesContext = {}): void {
     if (this.current) this.kill(this.current);
     const s: Session = {
       meetingId,
+      context,
       notes: structuredClone(notes),
       pending: [],
       noted: [],
@@ -195,6 +213,11 @@ export class Notetaker {
     this.sessions.add(s);
     this.paused = false;
     this.syncTimer();
+  }
+
+  /** The goal changed during the meeting, or the profile: the next pass already knows it. */
+  setContext(context: NotesContext): void {
+    if (this.current) this.current.context = context;
   }
 
   /** The meeting's pause: no pass starts while it lasts (one already out finishes). */
@@ -270,7 +293,7 @@ export class Notetaker {
       try {
         const usage = await brain.stream(
           {
-            system: notesSystemPrompt(),
+            system: notesSystemPrompt(s.context),
             history: notesHistory(s.notes, s.noted),
             live: notesRequest(batch),
             maxTokens: this.o.maxTokens,

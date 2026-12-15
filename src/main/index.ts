@@ -14,6 +14,8 @@
 //                          real Ctrl+Alt+Enter from Windows, to check the global shortcuts while the notebook has focus
 //   --probar-central=30    with --test-audio: at that second, opens the settings on the Central (Phase 8), checks that
 //                          the window widened inside the screen and stays out of a screen capture, and closes them
+//   --perfil=perfil.json   with --test-audio: the profile of that file (Phase 10a), in memory; the user's is not read
+//   --objetivo="texto"     with --test-audio: the goal the meeting starts with (Phase 10a)
 //   --brief                with --test-audio --reunion: when the meeting ends, presses «Generar brief» (Phase 9) and
 //                          waits for it, before the export; the summary says what it cost and what it found
 //   --capturable         development only: lets screenshots see the overlay (for documentation)
@@ -30,6 +32,7 @@ import { BET_SILENCE_MS } from '../audio/segmenter';
 import { anthropicBrain, checkAnthropicKey } from '../brain/anthropic';
 import { Asker } from '../brain/ask';
 import { BriefMaker, type BriefResult } from '../brain/brief';
+import { DocError, directText, summarizeDoc } from '../brain/docs';
 import { Notetaker, type PassInfo } from '../brain/notetaker';
 import type { Turn } from '../brain/prompt';
 import { BrainError, costUsd, type Brain } from '../brain/provider';
@@ -40,8 +43,9 @@ import { cleanTranscript } from '../stt/filters';
 import { checkGroqKey, GROQ_WARM_URL, GroqError, transcribeGroq } from '../stt/groq';
 import { words } from '../stt/text';
 import { Transcriber } from '../stt/transcriber';
-import { briefInput, deleteMeeting, exportMeeting, listMeetings, meetingDetail, searchMeetings, updateMeeting } from '../store/central';
-import { carryDraft, NotesDraft, PrefsFile } from '../store/local';
+import { briefInput, cleanGoal, deleteMeeting, exportMeeting, listMeetings, meetingDetail, searchMeetings, updateMeeting } from '../store/central';
+import { carryDraft, NotesDraft, PrefsFile, ProfileFile, type ProfileFields } from '../store/local';
+import { docKind, profileChars, usedProfile } from '../shared/profile';
 import { Store } from '../store/store';
 import { countNotes, NOTE_SECTIONS, parseNotes } from '../shared/notes';
 import { parseBrief, participantOffers, SHEET_SECTIONS, sheetSection } from '../shared/brief';
@@ -57,6 +61,8 @@ import type {
   MeetingPatch,
   OverlayEvent,
   OverlayState,
+  ProfileResult,
+  ProfileView,
   SettingsModule,
   Speaker,
   Suggestion,
@@ -115,6 +121,22 @@ const prefs = new PrefsFile(testDir ? null : path.join(app.getPath('userData'), 
 if (testDir) prefs.set({ annotator: process.argv.includes('--anotador') });
 const draft = new NotesDraft(testDir ? null : path.join(app.getPath('userData'), 'borrador-notas.json'));
 if (testDir && arg('mis-notas')) draft.set(arg('mis-notas')!);
+
+// The profile (Phase 10a): perfil.json and the folder «perfil» with the copies of its documents. The test mode keeps it
+// in memory, starting from --perfil=archivo.json if given.
+function testProfile(): unknown {
+  const file = testDir ? arg('perfil') : undefined;
+  if (!file) return undefined;
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    console.log('[pista]', `no pude leer el perfil de prueba ${file}:`, (err as Error).message);
+    return undefined;
+  }
+}
+const profileFile = testDir
+  ? new ProfileFile(null, null, testProfile())
+  : new ProfileFile(path.join(app.getPath('userData'), 'perfil.json'), path.join(app.getPath('userData'), 'perfil'));
 
 let overlay: BrowserWindow | null = null;
 let engine: BrowserWindow | null = null;
@@ -353,7 +375,8 @@ function requestBrief(id: number): CentralResult {
     return { ok: false, message: 'No pude leer la reunión.' };
   }
   if (!r.ok) return r;
-  const started = briefMaker.generate(id, r.input);
+  // The profile as it is now (Phase 10a): it goes when something of it is written.
+  const started = briefMaker.generate(id, { ...r.input, profile: profileFile.get() });
   if (started === 'no-brain') return { ok: false, message: 'Para armar el brief, conecta Claude.' };
   log(
     started === 'busy'
@@ -419,19 +442,22 @@ function clearMeetingView() {
   rowOf.clear();
   bets.clear();
   asker?.reset();
+  fromProfileOf.clear();
   spentSaved = 0;
   toOverlay({ type: 'reset' });
 }
 
-/** ▶ with no meeting, or Ctrl+Alt+M. */
-function startMeeting() {
+/** «Empezar» on the card «¿Qué quieres lograr?» (entry 116), or the test mode. */
+function startMeeting(goalAsked = '') {
   if (state.meeting) return;
+  const goal = cleanGoal(goalAsked);
   // The draft of «Mis notas» is saved as it is now, before it moves into the meeting.
   saveMyNotes();
   const startedAt = Date.now();
   const m = save('la reunión', (s) => s.startMeeting({ startedAt, annotator: state.annotator }));
   // Even if the base failed, the meeting goes on: it is only not saved.
-  const meeting: MeetingNow = m ? { id: m.id, title: m.title, startedAt } : { id: -startedAt, title: 'Reunión', startedAt };
+  const meeting: MeetingNow = m ? { id: m.id, title: m.title, startedAt, goal } : { id: -startedAt, title: 'Reunión', startedAt, goal };
+  if (m && goal) save('el objetivo', (s) => s.setNote(m.id, 'objetivo', goal, startedAt));
   // What was written before ▶ becomes the notes of this meeting (entry 89); the notebook keeps showing it.
   const carried = m ? save('tus notas', (s) => carryDraft(draft, s, m.id, startedAt)) : null;
   if (carried) log(`tus notas de antes del ▶ pasan a la reunión (${carried.length} caracteres)`);
@@ -444,10 +470,10 @@ function startMeeting() {
   clearMeetingView();
   aiNotes = '';
   toOverlay({ type: 'ai-notes', text: '', fresh: false });
-  notetaker.start(meeting.id);
+  notetaker.start(meeting.id, undefined, { profile: profileFile.get(), goal });
   // The phrases count their seconds from here, like the clock of the bar.
   command('restart');
-  log(`reunión ${meeting.id} empezada: ${meeting.title}`);
+  log(`reunión ${meeting.id} empezada: ${meeting.title}${goal ? ` (objetivo: ${goal})` : ''}`);
   syncListening();
   notifyCentral();
 }
@@ -504,12 +530,42 @@ async function closeMeeting(): Promise<void> {
   notifyCentral();
 }
 
-/** ▶ in the bar, Ctrl+Alt+M and the tray: starts the meeting, or pauses and resumes it. */
+/** ▶ in the bar, Ctrl+Alt+M and the tray: with no meeting, the card «¿Qué quieres lograr?» (entry 116), which starts
+ *  it; during the meeting, pause and resume. */
 function playPause() {
   // During the welcome its phrases are dropped: a meeting there would be silent.
   if (welcome) return;
-  if (!state.meeting) startMeeting();
+  if (!state.meeting) askGoal();
   else if (!state.ending) setPaused(!state.paused);
+}
+
+/** The card «¿Qué quieres lograr?». The overlay takes the focus so the goal can be typed and Enter starts: the shortcut
+ *  was pressed to start a meeting, so it is fine to leave the call's window for a moment. */
+function askGoal() {
+  if (!overlay) return;
+  if (!overlay.isVisible()) void fadeIn(overlay).then(() => overlay?.focus());
+  else overlay.focus();
+  toOverlay({ type: 'ask-goal' });
+}
+
+/** «Cambiar» the goal during the meeting, here or in the Central: the next Sugerir and the next pass already know it. */
+function setGoal(goalAsked: string) {
+  const m = state.meeting;
+  if (!m) return;
+  const goal = cleanGoal(goalAsked);
+  if (goal === m.goal) return;
+  if (m.id > 0) save('el objetivo', (s) => s.setNote(m.id, 'objetivo', goal, Date.now()));
+  liveGoal(goal);
+  notifyCentral();
+}
+
+/** The goal of the meeting in progress changed (already saved). */
+function liveGoal(goal: string) {
+  if (!state.meeting) return;
+  state.meeting = { ...state.meeting, goal };
+  notetaker.setContext({ profile: profileFile.get(), goal });
+  log(goal ? `objetivo: ${goal}` : 'sin objetivo');
+  pushState();
 }
 
 // ---- The brain: what to say, thought when the user presses «Sugerir» (entry 80 of the bitácora). ----
@@ -541,7 +597,12 @@ function useBrainKey(k: string | null) {
     if (asker) asker.setBrain(brain);
     else asker = new Asker(brain, {
       onSuggestion: (s) => {
-        toOverlay({ type: 'suggestion', suggestion: s });
+        // «Usó tu perfil: …» (entry 119): a guess made here, with no call, once the suggestion is complete.
+        if (!s.writing && !s.error && !fromProfileOf.has(s.id)) {
+          const conversation = turns().map((t) => t.text).join('\n');
+          fromProfileOf.set(s.id, usedProfile(`${s.question ?? ''}\n${s.text}`, profileFile.get(), conversation));
+        }
+        toOverlay({ type: 'suggestion', suggestion: withProfile(s) });
         if (s.writing || s.error) return;
         log(`sugerencia completa: ${s.question ? `«${s.question}» → ` : ''}${s.text.replace(/\s*\n\s*/g, ' / ')}`);
         const m = state.meeting;
@@ -555,7 +616,7 @@ function useBrainKey(k: string | null) {
         spentSaved = spent;
         notifyCentral();
       },
-      onList: (list) => toOverlay({ type: 'suggestions', list }),
+      onList: (list) => toOverlay({ type: 'suggestions', list: list.map(withProfile) }),
       onProblem: (e: BrainError) => {
         state.brainProblem = e.message;
         log('problema del cerebro:', e.message);
@@ -576,9 +637,18 @@ function useBrainKey(k: string | null) {
   notetaker.setBrain(brain);
   briefMaker.setBrain(brain);
   notifyCentral();
+  // «Resumir» needs the key too.
+  toOverlay({ type: 'profile-changed' });
   syncWarmer();
   pushState();
 }
+
+/** What each suggestion seems to have taken from the profile, by its id. */
+const fromProfileOf = new Map<number, string[]>();
+const withProfile = (s: Suggestion): Suggestion => {
+  const used = fromProfileOf.get(s.id);
+  return used?.length ? { ...s, fromProfile: used } : s;
+};
 
 /** The meeting so far, as the brain reads it. */
 const turns = (): Turn[] => [...lines].sort((a, b) => a.start - b.start).map((l) => ({ speaker: l.speaker, text: l.text }));
@@ -634,10 +704,15 @@ async function suggest(from: string, onWait?: (ms: number) => void): Promise<Sug
     onWait?.(waited);
     return turns();
   });
-  // «Mis notas» go as context (entry 82), as the notebook says them at this moment.
+  // «Mis notas» go as context (entry 82), as the notebook says them at this moment; the profile and the goal too
+  // (Phase 10a), when something of them is written.
   const notes = myNotes.trim();
+  const profile = profileFile.get();
+  const goal = state.meeting.goal;
   if (notes) log(`sugerir: con tus notas (${notes.length} caracteres)`);
-  return asker.ask(history, notes ? { notes } : undefined);
+  const chars = profileChars(profile);
+  if (chars) log(`sugerir: con tu perfil (${chars} caracteres)`);
+  return asker.ask(history, { notes, profile, goal }).then((s) => s && withProfile(s));
 }
 
 const transcriber = new Transcriber(null, {
@@ -765,7 +840,7 @@ function onEngine(e: EngineEvent) {
       log('motor listo:', state.engine);
       // The engine starts listening: from here on it does only when there is a meeting (or the welcome is open).
       engineOn = true;
-      if (e.mode === 'test') startMeeting();
+      if (e.mode === 'test') startMeeting(arg('objetivo') ?? '');
       else syncListening();
       // The test audio starts 0.2 s after 'ready' (engine/main.ts).
       if (e.mode === 'test') {
@@ -1009,6 +1084,7 @@ async function finishTest() {
           mine: store.note(saved.id, 'mias'),
           ai: store.note(saved.id, 'ia'),
           annotator: store.meeting(saved.id)?.annotator ?? null,
+          goal: store.note(saved.id, 'objetivo'),
         }
       : null;
   const aiKept = kept?.ai ? parseNotes(kept.ai).notes : null;
@@ -1109,6 +1185,12 @@ async function finishTest() {
         ? { puntos: countNotes(aiKept), secciones: Object.fromEntries(NOTE_SECTIONS.map((s) => [s, aiKept[s].length])), texto: kept!.ai }
         : null,
     },
+    // Phase 10a: what of the profile and the goal went with the requests.
+    perfil: (() => {
+      const p = profileFile.get();
+      return { uso: p.use, caracteres: profileChars(p), documentos: p.docs.length, tono: p.tone || null };
+    })(),
+    objetivo: kept?.goal ?? null,
     foco: focusProbe,
     central: centralSummary,
     brief: briefSummary,
@@ -1213,7 +1295,7 @@ function wireIpc() {
   ipcMain.on('overlay:ready', () => {
     pushState();
     lines.forEach((line) => toOverlay({ type: 'line', line }));
-    if (asker) toOverlay({ type: 'suggestions', list: asker.suggestions });
+    if (asker) toOverlay({ type: 'suggestions', list: asker.suggestions.map(withProfile) });
     toOverlay({ type: 'my-notes', text: myNotes });
     toOverlay({ type: 'ai-notes', text: aiNotes, fresh: false });
     if (startHidden) startHidden = false;
@@ -1260,6 +1342,10 @@ function wireIpc() {
   });
   ipcMain.on('overlay:suggest', () => void suggest('botón'));
   ipcMain.on('overlay:toggle-pause', playPause);
+  ipcMain.on('overlay:start-meeting', (_e, goal: unknown) => {
+    if (!welcome) startMeeting(typeof goal === 'string' ? goal : '');
+  });
+  ipcMain.on('overlay:set-goal', (_e, goal: unknown) => setGoal(typeof goal === 'string' ? goal : ''));
   ipcMain.on('overlay:end-meeting', () => void endMeeting());
   ipcMain.on('overlay:hide', () => overlay?.hide());
   ipcMain.on('overlay:open-keys', () => void shell.openExternal('https://console.groq.com/keys'));
@@ -1291,7 +1377,7 @@ function wireIpc() {
     if (Number.isFinite(w) && Number.isFinite(h)) fitOverlay(w, h);
   });
   ipcMain.on('overlay:set-module', (_e, m: SettingsModule) => {
-    if (m !== 'central' && m !== 'conexiones') return;
+    if (m !== 'central' && m !== 'perfil' && m !== 'conexiones') return;
     state.module = m;
     try {
       prefs.set({ module: m });
@@ -1301,6 +1387,7 @@ function wireIpc() {
     pushState();
   });
   wireCentral();
+  wireProfile();
 }
 
 /** How far the settings pushed the window to the right when they widened it against the edge of the screen (or to
@@ -1359,6 +1446,7 @@ function wireCentral() {
     const clean: MeetingPatch = {
       title: typeof patch?.title === 'string' ? patch.title : undefined,
       guests: Array.isArray(patch?.guests) ? patch.guests.map(String) : undefined,
+      goal: typeof patch?.goal === 'string' ? patch.goal : undefined,
     };
     const r = run('cambiar la reunión', (s) => updateMeeting(s, n, clean), FAIL);
     if (!r.ok) return r;
@@ -1366,6 +1454,8 @@ function wireCentral() {
     const title = store?.meeting(n)?.title;
     if (title && state.meeting?.id === n) state.meeting = { ...state.meeting, title };
     if (title && state.saved?.id === n) state.saved = { ...state.saved, title };
+    // The goal of the meeting in progress, changed from the Central: the live view and the next requests know it.
+    if (clean.goal !== undefined && state.meeting?.id === n) liveGoal(cleanGoal(clean.goal));
     pushState();
     notifyCentral();
     return r;
@@ -1392,6 +1482,134 @@ function wireCentral() {
     const r = run('exportar la reunión', (s) => exportMeeting(s, idOf(id), dir), FAIL);
     if (r.ok) log(`reunión ${idOf(id)} exportada a ${r.file}`);
     return r;
+  });
+}
+
+// ---- The profile (Phase 10a, entries 115 and 119): the module Perfil, its documents and «Resumir». ----
+
+/** Documents being summarized, with what cancels them. */
+const summarizing = new Map<string, AbortController>();
+/** Why the last «Resumir» of a document failed. */
+const summaryProblems = new Map<string, string>();
+
+const profileView = (): ProfileView => ({
+  profile: profileFile.get(),
+  busy: [...summarizing.keys()],
+  problems: Object.fromEntries(summaryProblems),
+  hasBrain: !!brain,
+});
+
+/** The profile changed: the module reads again, and the meeting in progress uses it from the next request. */
+function profileChanged() {
+  if (state.meeting) notetaker.setContext({ profile: profileFile.get(), goal: state.meeting.goal });
+  toOverlay({ type: 'profile-changed' });
+}
+
+/** «Resumir»: Claude reads the copy once; its summary becomes what travels (entry 115). */
+function summarize(id: string): ProfileResult {
+  if (summarizing.has(id)) return { ok: true };
+  if (!brain) return { ok: false, message: 'Para resumir, conecta Claude.' };
+  const doc = profileFile.get().docs.find((d) => d.id === id);
+  const data = doc && profileFile.docData(id);
+  if (!doc || !data) return { ok: false, message: 'Ese archivo ya no está. Quítalo y vuelve a agregarlo.' };
+  const abort = new AbortController();
+  summarizing.set(id, abort);
+  summaryProblems.delete(id);
+  log(`perfil: resumiendo «${doc.name}» (${doc.kind}, ${Math.round(doc.bytes / 1024)} KB)`);
+  void summarizeDoc(brain, { name: doc.name, kind: doc.kind, data }, { signal: abort.signal })
+    .then((r) => {
+      if (abort.signal.aborted) return;
+      if (!profileFile.setSummary(id, r.text)) return;
+      log(`perfil: «${doc.name}» resumido en ${r.ms} ms, ${r.text.length} caracteres, ${r.costUsd.toFixed(5)} USD${r.cut ? ' (cortado en su tope)' : ''}`);
+    })
+    .catch((e: unknown) => {
+      if (abort.signal.aborted) return;
+      const message =
+        e instanceof DocError || e instanceof BrainError
+          ? e.message
+          : 'No pude resumir ese archivo. Prueba de nuevo.';
+      summaryProblems.set(id, message);
+      log(`perfil: no pude resumir «${doc.name}»:`, e instanceof Error ? e.message : String(e));
+      if (e instanceof BrainError && e.kind === 'key') {
+        state.brainProblem = e.message;
+        useBrainKey(null);
+      }
+    })
+    .finally(() => {
+      if (summarizing.get(id) === abort) summarizing.delete(id);
+      profileChanged();
+    });
+  profileChanged();
+  return { ok: true };
+}
+
+function wireProfile() {
+  const FAIL = (what: string, err: unknown): ProfileResult => {
+    log(`perfil: no pude ${what}:`, (err as Error).message);
+    return { ok: false, message: `No pude ${what}.` };
+  };
+  const idOf = (v: unknown) => (typeof v === 'string' ? v : '');
+  ipcMain.handle('profile:get', () => profileView());
+  ipcMain.handle('profile:save', (_e, fields: Partial<ProfileFields> | undefined): ProfileResult => {
+    try {
+      profileFile.setFields(fields && typeof fields === 'object' ? fields : {});
+      profileChanged();
+      return { ok: true };
+    } catch (err) {
+      return FAIL('guardar tu perfil', err);
+    }
+  });
+  ipcMain.handle('profile:add-doc', (_e, name: unknown, data: unknown): ProfileResult => {
+    const n = typeof name === 'string' ? name : '';
+    if (!(data instanceof Uint8Array)) return { ok: false, message: 'No pude leer el archivo.' };
+    try {
+      const kind = docKind(n);
+      // A short .txt or .md goes as it is, with no call (entry 119).
+      const direct = kind ? directText(kind, data) : null;
+      const r = profileFile.addDoc(n, data, direct, Date.now());
+      if (!r.ok) return r;
+      log(`perfil: «${r.doc.name}» agregado${r.doc.direct ? ' (texto corto, va tal cual)' : ''}`);
+      profileChanged();
+      return { ok: true };
+    } catch (err) {
+      return err instanceof DocError ? { ok: false, message: err.message } : FAIL('agregar el archivo', err);
+    }
+  });
+  ipcMain.handle('profile:summarize', (_e, id: unknown) => summarize(idOf(id)));
+  ipcMain.handle('profile:set-summary', (_e, id: unknown, text: unknown): ProfileResult => {
+    try {
+      if (!profileFile.setSummary(idOf(id), typeof text === 'string' ? text : '')) return { ok: false, message: 'Ese archivo ya no está.' };
+      profileChanged();
+      return { ok: true };
+    } catch (err) {
+      return FAIL('guardar el resumen', err);
+    }
+  });
+  ipcMain.handle('profile:remove-doc', (_e, id: unknown): ProfileResult => {
+    const n = idOf(id);
+    summarizing.get(n)?.abort();
+    summarizing.delete(n);
+    summaryProblems.delete(n);
+    try {
+      profileFile.removeDoc(n);
+      profileChanged();
+      return { ok: true };
+    } catch (err) {
+      return FAIL('quitar el archivo', err);
+    }
+  });
+  ipcMain.handle('profile:clear', (): ProfileResult => {
+    for (const a of summarizing.values()) a.abort();
+    summarizing.clear();
+    summaryProblems.clear();
+    try {
+      profileFile.clear();
+      log('perfil borrado');
+      profileChanged();
+      return { ok: true };
+    } catch (err) {
+      return FAIL('borrar tu perfil', err);
+    }
   });
 }
 
@@ -1510,6 +1728,7 @@ app.on('will-quit', () => {
   if (myNotesTimer) saveMyNotes();
   notetaker.stop();
   briefMaker.stop();
+  for (const a of summarizing.values()) a.abort();
   warmer.stop();
   earWarmer.stop();
   globalShortcut.unregisterAll();

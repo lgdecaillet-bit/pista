@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseBrief } from '../shared/brief';
+import { EMPTY_PROFILE } from '../shared/profile';
 import { BriefMaker, briefContext, briefSystemPrompt, briefTranscript, namedInMeeting, type BriefInput, type BriefResult } from './brief';
 import { BrainError, type Brain, type BrainRequest, type Usage } from './provider';
 
@@ -154,6 +155,21 @@ describe('el pedido a Claude', () => {
 });
 
 describe('BriefMaker', () => {
+  it('manda el objetivo y el perfil, y no pone a «Yo» como participante aunque el perfil diga su nombre', async () => {
+    const { maker, calls, briefs } = setup();
+    const profile = { ...EMPTY_PROFILE, name: 'Andrea Soto', company: 'Rumbo Logística' };
+    maker.generate(7, { ...MEETING, goal: 'Saber quién decide la compra', profile });
+    const { system, history } = calls[0].req;
+    expect(history).toContain('Objetivo que anotó «Yo» al empezar: Saber quién decide la compra');
+    expect(history.startsWith('Perfil de «Yo»')).toBe(true);
+    expect(system).toContain('A «Yo» no lo pongas aunque sepas su nombre por su perfil');
+    await calls[0].answer(ANSWER);
+    // «Andrea Soto» is «Yo» here: out, without counting as a made-up name.
+    expect(briefs[0].r.brief.participants).toEqual(['Carla']);
+    expect(briefs[0].r.droppedNames).toEqual(['Roberto Fuentes']);
+    // Without them, the same request as before.
+    expect(briefContext({ ...MEETING, goal: '', profile: EMPTY_PROFILE })).toBe(briefContext(MEETING));
+  });
   it('devuelve el brief leído, con su costo, y descarta los nombres que nadie dijo', async () => {
     const { maker, calls, briefs, problems, changes } = setup();
     maker.generate(7, MEETING);

@@ -188,7 +188,7 @@ function MeetingView(props: {
   if (!m) return <p className="empty-list">{m === undefined ? 'Abriendo…' : ''}</p>;
 
   const live = m.id === props.liveId;
-  const update = async (patch: { title?: string; guests?: string[] }) => {
+  const update = async (patch: { title?: string; guests?: string[]; goal?: string }) => {
     const r = await api.central.update(m.id, patch);
     if (!r.ok) setMsg({ text: r.message, warn: true });
     await load();
@@ -224,7 +224,8 @@ function MeetingView(props: {
       .filter(Boolean)
       .join(' · ');
     const guests = m.guests.length ? `\nInvitados: ${m.guests.join(', ')}` : '';
-    api.copy(briefMarkdown(brief, 2, { title: m.title, when: when + guests }) + '\n');
+    const goal = m.goal ? `\nObjetivo: ${m.goal}` : '';
+    api.copy(briefMarkdown(brief, 2, { title: m.title, when: when + guests + goal }) + '\n');
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
@@ -248,6 +249,7 @@ function MeetingView(props: {
         </span>
         {live && <span className="pill live">En curso</span>}
       </div>
+      <GoalEdit goal={m.goal} save={(goal) => update({ goal })} />
       <Guests guests={m.guests} save={(guests) => update({ guests })} />
       <div className="seg2 d-tabs" role="tablist" aria-label="Partes de la reunión">
         {tabs.map(([id, name]) => (
@@ -483,6 +485,11 @@ function BriefSheet({ m, brief }: { m: MeetingDetail; brief: Brief }) {
         {m.endedAt !== null && ` · ${span(m.startedAt, m.endedAt)}`}
         {m.guests.length > 0 && ` · ${m.guests.join(', ')}`}
       </p>
+      {m.goal && (
+        <p className="p-goal">
+          <b>Objetivo:</b> {m.goal}
+        </p>
+      )}
       {SHEET_SECTIONS.map((s) => {
         const items = sheetSection(brief, s);
         return (
@@ -546,6 +553,49 @@ function TitleEdit({ title, save }: { title: string; save: (t: string) => Promis
       onBlur={() => void commit()}
       onKeyDown={key}
     />
+  );
+}
+
+/** The goal of the meeting (Phase 10a, entry 116), edited in place like the title; empty is «no goal». */
+function GoalEdit({ goal, save }: { goal: string; save: (g: string) => Promise<boolean> }) {
+  const [value, setValue] = useState(goal);
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setValue(goal);
+  }, [goal]);
+  const commit = async () => {
+    editing.current = false;
+    const v = value.replace(/\s+/g, ' ').trim();
+    if (v !== goal && !(await save(v))) setValue(goal);
+  };
+  return (
+    <label className="m-goal">
+      <span>Objetivo</span>
+      <textarea
+        rows={1}
+        aria-label="Objetivo de la reunión"
+        placeholder="Sin objetivo · toca para agregarlo"
+        value={value}
+        maxLength={300}
+        spellCheck={false}
+        onFocus={() => (editing.current = true)}
+        onChange={(e) => setValue(e.target.value.replace(/\s*\n\s*/g, ' '))}
+        onBlur={() => void commit()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+          else if (e.key === 'Escape') {
+            e.stopPropagation();
+            editing.current = false;
+            setValue(goal);
+            const el = e.currentTarget;
+            setTimeout(() => el.blur());
+          }
+        }}
+      />
+    </label>
   );
 }
 

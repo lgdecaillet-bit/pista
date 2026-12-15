@@ -10,6 +10,10 @@ export interface BrainRequest {
   live: string;
   maxTokens: number;
   signal?: AbortSignal;
+  /** A PDF that goes before the history, in base64 (the profile's documents, Phase 10a). Only Claude reads it. */
+  pdf?: string;
+  /** How long the call may take, in ms; by default the provider's own limit (15 s with Claude). */
+  timeoutMs?: number;
 }
 
 export interface Usage {

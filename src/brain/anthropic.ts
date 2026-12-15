@@ -35,13 +35,14 @@ export function anthropicBrain(key: string, model: string = CLAUDE_FAST): Brain 
               {
                 role: 'user',
                 content: [
+                  ...(req.pdf ? [{ type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: req.pdf } }] : []),
                   { type: 'text', text: req.history, cache_control: { type: 'ephemeral' } },
                   { type: 'text', text: req.live },
                 ],
               },
             ],
           },
-          { signal: req.signal },
+          { signal: req.signal, ...(req.timeoutMs ? { timeout: req.timeoutMs } : {}) },
         );
         for await (const event of stream) {
           if (event.type === 'message_start') {

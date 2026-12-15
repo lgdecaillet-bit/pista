@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   briefInput,
+  cleanGoal,
   cleanGuests,
   cleanTitle,
   deleteMeeting,
@@ -149,6 +150,31 @@ describe('Central: renombrar y cambiar los invitados', () => {
     expect(cleanTitle('x'.repeat(200))).toHaveLength(120);
     expect(cleanGuests(Array.from({ length: 40 }, (_, i) => `Invitado ${i}`))).toHaveLength(30);
     expect(cleanGuests(['y'.repeat(100)])[0]).toHaveLength(80);
+  });
+});
+
+describe('Central: el objetivo (Fase 10a)', () => {
+  it('se guarda con la reunión, no cuenta como nota, y va al detalle, al brief y al .md', () => {
+    const { a, b } = seed();
+    expect(meetingDetail(store, a, b)?.goal).toBe('');
+    store.setNote(a, 'objetivo', 'Entender dónde se atrasan las entregas', T0);
+    expect(store.counts(a).notes).toBe(2);
+    expect(listMeetings(store, b).find((m) => m.id === a)?.notes).toBe(2);
+    expect(meetingDetail(store, a, b)?.goal).toBe('Entender dónde se atrasan las entregas');
+    const r = briefInput(store, a, b);
+    expect(r.ok && r.input.goal).toBe('Entender dónde se atrasan las entregas');
+    expect(meetingMarkdown(store, a)).toContain('- **Objetivo:** Entender dónde se atrasan las entregas');
+    expect(meetingMarkdown(store, b)).not.toContain('Objetivo');
+  });
+
+  it('se cambia desde la Central, en una línea y con tope; vacío es «sin objetivo»', () => {
+    const { a } = seed();
+    expect(updateMeeting(store, a, { goal: '  Cerrar\n la visita  ' })).toEqual({ ok: true });
+    expect(store.note(a, 'objetivo')).toBe('Cerrar la visita');
+    updateMeeting(store, a, { goal: '' });
+    expect(meetingDetail(store, a, null)?.goal).toBe('');
+    expect(cleanGoal('x'.repeat(400))).toHaveLength(300);
+    expect(cleanGoal(7)).toBe('');
   });
 });
 

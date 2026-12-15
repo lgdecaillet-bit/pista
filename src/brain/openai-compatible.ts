@@ -38,6 +38,7 @@ export function openAiCompatibleBrain(key: string, o: OpenAiCompatibleOptions): 
     price: o.price,
     warmUrl: `${o.baseUrl}/models`,
     async stream(req: BrainRequest, onText: (delta: string) => void): Promise<Usage> {
+      if (req.pdf) throw new BrainError('server', 'Este proveedor no lee archivos PDF.');
       let r: Response;
       try {
         r = await fetch(`${o.baseUrl}/chat/completions`, {

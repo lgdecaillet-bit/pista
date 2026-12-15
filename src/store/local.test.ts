@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { carryDraft, NotesDraft, PrefsFile } from './local';
+import { carryDraft, NotesDraft, PrefsFile, ProfileFile } from './local';
 import { Store } from './store';
 
 const dirs: string[] = [];
@@ -88,7 +88,67 @@ describe('preferencias', () => {
     // Changing one preference keeps the other.
     new PrefsFile(file).set({ annotator: true });
     expect(new PrefsFile(file).get()).toEqual({ annotator: true, module: 'conexiones' });
-    fs.writeFileSync(file, JSON.stringify({ anotador: true, ajustes: 'perfil' }));
+    new PrefsFile(file).set({ module: 'perfil' });
+    expect(new PrefsFile(file).get().module).toBe('perfil');
+    fs.writeFileSync(file, JSON.stringify({ anotador: true, ajustes: 'modos' }));
     expect(new PrefsFile(file).get()).toEqual({ annotator: true, module: 'central' });
+  });
+});
+
+describe('perfil (Fase 10a)', () => {
+  const bytes = (s: string) => new Uint8Array(Buffer.from(s, 'utf8'));
+
+  it('se guarda en perfil.json y se lee al volver a abrir Pista; los documentos quedan con su copia', () => {
+    const dir = tmp();
+    const file = path.join(dir, 'perfil.json');
+    const docs = path.join(dir, 'perfil');
+    const p = new ProfileFile(file, docs);
+    p.setFields({ name: 'Ana Rojas', offer: 'Diagnóstico en 3 semanas.', tone: 'formal' });
+    const r = p.addDoc('C:\\carpeta\\tarifas.pdf', bytes('%PDF-1.7'), null, T0);
+    if (!r.ok) throw new Error(r.message);
+    expect(r.doc).toMatchObject({ name: 'tarifas.pdf', kind: 'pdf', bytes: 8, summary: '', direct: false });
+    expect(fs.readdirSync(docs)).toEqual([`${r.doc.id}.pdf`]);
+    expect(p.setSummary(r.doc.id, '- Visita: 350 USD.')).toBe(true);
+    const again = new ProfileFile(file, docs);
+    expect(again.get()).toMatchObject({ name: 'Ana Rojas', tone: 'formal', docs: [{ id: r.doc.id, summary: '- Visita: 350 USD.' }] });
+    expect(Buffer.from(again.docData(r.doc.id)!).toString()).toBe('%PDF-1.7');
+    // Editing «Tú» keeps the documents.
+    again.setFields({ name: 'Ana' });
+    expect(new ProfileFile(file, docs).get().docs).toHaveLength(1);
+  });
+
+  it('un texto corto queda como su propio resumen; lo que no lee, lo dice', () => {
+    const p = new ProfileFile(null, null);
+    const r = p.addDoc('reglas.md', bytes('- Nunca dar descuentos.'), '- Nunca dar descuentos.', T0);
+    expect(r.ok && r.doc).toMatchObject({ kind: 'md', summary: '- Nunca dar descuentos.', direct: true });
+    expect(p.addDoc('viejo.doc', bytes('x'), null, T0)).toEqual({ ok: false, message: 'Pista lee archivos .pdf, .docx, .txt o .md.' });
+    expect(p.addDoc('vacio.txt', new Uint8Array(), null, T0).ok).toBe(false);
+    expect(p.addDoc('enorme.pdf', new Uint8Array(10 * 1024 * 1024 + 1), null, T0)).toEqual({ ok: false, message: 'El archivo pesa más de 10 MB.' });
+    // In memory (the test mode) the copy is there too.
+    expect(r.ok && Buffer.from(p.docData(r.doc.id)!).toString()).toBe('- Nunca dar descuentos.');
+  });
+
+  it('«Quitar» borra la copia y el resumen; «Borrar mi perfil», todo', () => {
+    const dir = tmp();
+    const file = path.join(dir, 'perfil.json');
+    const docs = path.join(dir, 'perfil');
+    const p = new ProfileFile(file, docs);
+    p.setFields({ name: 'Ana' });
+    const a = p.addDoc('a.txt', bytes('uno'), 'uno', T0);
+    const b = p.addDoc('b.pdf', bytes('%PDF'), null, T0 + 1);
+    if (!a.ok || !b.ok) throw new Error('no');
+    expect(p.removeDoc(a.doc.id)).toBe(true);
+    expect(p.removeDoc(a.doc.id)).toBe(false);
+    expect(fs.readdirSync(docs)).toEqual([`${b.doc.id}.pdf`]);
+    expect(p.get().docs.map((d) => d.id)).toEqual([b.doc.id]);
+    p.clear();
+    expect(fs.existsSync(file)).toBe(false);
+    expect(fs.existsSync(docs)).toBe(false);
+    expect(new ProfileFile(file, docs).get().name).toBe('');
+  });
+
+  it('el modo de prueba parte del perfil que se le pasa, sin tocar archivos', () => {
+    const p = new ProfileFile(null, null, { name: 'De relleno', use: 'personal' });
+    expect(p.get()).toMatchObject({ name: 'De relleno', use: 'personal' });
   });
 });
