@@ -19,6 +19,7 @@ const api: OverlayApi = {
     update: (id, patch) => ipcRenderer.invoke('central:update', id, patch),
     delete: (id) => ipcRenderer.invoke('central:delete', id),
     export: (id) => ipcRenderer.invoke('central:export', id),
+    brief: (id) => ipcRenderer.invoke('central:brief', id),
   },
   openKeys: () => ipcRenderer.send('overlay:open-keys'),
   openBrainKeys: () => ipcRenderer.send('overlay:open-brain-keys'),

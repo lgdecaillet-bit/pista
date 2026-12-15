@@ -3,6 +3,7 @@
 // still in progress. The suggestions of the meeting are kept in a list, to go back to them with ‹ ›.
 //
 // No Electron here: the history comes in through ask(), suggestions go out through the events.
+import { modelName } from '../shared/format';
 import type { Suggestion } from '../shared/ipc';
 import { ASK_BLOCK, historyBlock, parseSuggestion, systemPrompt, type MeetingContext, type Turn } from './prompt';
 import { BrainError, NO_USAGE, addUsage, costUsd, type Brain, type Usage } from './provider';
@@ -34,12 +35,6 @@ interface Pending {
   raw: string;
   abort: AbortController;
 }
-
-/** Display names of the models, for the foot of the card. */
-const MODEL_NAMES: Record<string, string> = {
-  'claude-haiku-5-5': 'Claude Haiku 5.5',
-  'claude-sonnet-5-5': 'Claude Sonnet 5.5',
-};
 
 export class Asker {
   private readonly o: AskerOptions;
@@ -89,7 +84,7 @@ export class Asker {
       writing: true,
       at: this.o.now(),
       ms: null,
-      model: MODEL_NAMES[this.brain.model] ?? this.brain.model,
+      model: modelName(this.brain.model),
       error: null,
     };
     const p: Pending = { s, raw: '', abort: new AbortController() };

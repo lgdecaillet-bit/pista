@@ -3,6 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { clock, dayLabel, hhmm, isoDay, minutes } from '../shared/format';
+import type { BriefInput } from '../brain/brief';
+import { briefMarkdown, parseBrief } from '../shared/brief';
 import type { CentralResult, ExportResult, MeetingDetail, MeetingPatch, MeetingSummary } from '../shared/ipc';
 import { NOTE_SECTIONS, parseNotes } from '../shared/notes';
 import type { Meeting, MeetingCounts, Store } from './store';
@@ -70,7 +72,39 @@ export function meetingDetail(store: Store, id: number, liveId: number | null): 
     suggestions: store.suggestions(id).map((s) => ({ id: s.id, at: s.at, question: s.question, text: s.text, model: s.model })),
     mine: store.note(id, 'mias') ?? '',
     ai: store.note(id, 'ia') ?? '',
+    brief: briefOf(store, id),
+    // Main fills this in: only it knows whether a brief is being made and whether there is a key.
+    briefWork: { making: false, problem: null, needsKey: false },
   };
+}
+
+function briefOf(store: Store, id: number): MeetingDetail['brief'] {
+  const d = store.latestDocument(id, 'brief');
+  return d ? { text: d.body, model: d.model, costUsd: d.costUsd, at: d.at } : null;
+}
+
+/**
+ * What «Generar brief» sends to Claude (entry 108), or why it cannot: the meeting must be there, have ended, and have
+ * something to summarize (a transcript or notes).
+ */
+export function briefInput(store: Store, id: number, liveId: number | null): { ok: true; input: BriefInput } | { ok: false; message: string } {
+  const m = store.meeting(id);
+  if (!m) return { ok: false, message: GONE };
+  if (id === liveId || m.endedAt === null) return { ok: false, message: 'El brief se arma cuando la reunión termina.' };
+  const lines = store.lines(id).map((l) => ({ speaker: l.speaker, start: l.start, text: l.text }));
+  const mine = store.note(id, 'mias') ?? '';
+  const ai = store.note(id, 'ia') ?? '';
+  if (!lines.length && !mine.trim() && !ai.trim())
+    return { ok: false, message: 'Esta reunión no tiene transcripción ni notas: no hay con qué armar un brief.' };
+  return { ok: true, input: { title: m.title, startedAt: m.startedAt, endedAt: m.endedAt, guests: m.guests, lines, mine, ai } };
+}
+
+/** «martes 15 dic 2026, 11:02–11:05 (3 min)», or «…desde las 11:02 (en curso)». */
+export function meetingWhen(m: { startedAt: number; endedAt: number | null }): string {
+  const year = new Date(m.startedAt).getFullYear();
+  return m.endedAt === null
+    ? `${dayLabel(m.startedAt)} ${year}, desde las ${hhmm(m.startedAt)} (en curso)`
+    : `${dayLabel(m.startedAt)} ${year}, ${hhmm(m.startedAt)}–${hhmm(m.endedAt)} (${minutes(m.startedAt, m.endedAt)} min)`;
 }
 
 /** A title as it is kept: one line, without spaces around, up to TITLE_MAX characters. '' is not a title. */
@@ -109,17 +143,17 @@ export function deleteMeeting(store: Store, id: number, liveId: number | null): 
   return { ok: true };
 }
 
-/** The meeting as markdown: the header, «Mis notas», «Notas de Pista», the suggestions and the transcript. */
+/** The meeting as markdown: the header, the brief, «Mis notas», «Notas de Pista», the suggestions and the transcript. */
 export function meetingMarkdown(store: Store, id: number): string | null {
   const d = meetingDetail(store, id, null);
   if (!d) return null;
-  const year = new Date(d.startedAt).getFullYear();
-  const when =
-    d.endedAt === null
-      ? `${dayLabel(d.startedAt)} ${year}, desde las ${hhmm(d.startedAt)} (en curso)`
-      : `${dayLabel(d.startedAt)} ${year}, ${hhmm(d.startedAt)}–${hhmm(d.endedAt)} (${minutes(d.startedAt, d.endedAt)} min)`;
-  const out: string[] = [`# ${d.title}`, '', `- **Fecha:** ${when}`];
+  const out: string[] = [`# ${d.title}`, '', `- **Fecha:** ${meetingWhen(d)}`];
   if (d.guests.length) out.push(`- **Invitados:** ${d.guests.join(', ')}`);
+
+  // The brief goes on top (Phase 9): it is what someone reads first.
+  out.push('', '## Brief', '');
+  if (d.brief) out.push(briefMarkdown(parseBrief(d.brief.text).brief, 3));
+  else out.push('_No se armó un brief para esta reunión._');
 
   out.push('', '## Mis notas', '', d.mine.trim() || '_No escribiste notas._');
 

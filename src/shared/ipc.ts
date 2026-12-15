@@ -111,6 +111,10 @@ export interface MeetingDetail extends Omit<MeetingSummary, 'lines' | 'suggestio
   mine: string;
   /** «Notas de Pista», as kept (shared/notes.ts); '' if none. */
   ai: string;
+  /** The last brief made for it (Phase 9), as kept (shared/brief.ts); null if none yet. */
+  brief: { text: string; model: string | null; costUsd: number; at: number } | null;
+  /** What main knows of the brief right now: it is being made, the last try failed, or there is no key of Claude. */
+  briefWork: { making: boolean; problem: string | null; needsKey: boolean };
 }
 
 /** What may change of a meeting from the Central. */
@@ -131,6 +135,9 @@ export interface CentralApi {
   delete(id: number): Promise<CentralResult>;
   /** Writes the meeting as .md in the Downloads folder, without a dialog (a dialog would show in a shared screen). */
   export(id: number): Promise<ExportResult>;
+  /** «Generar brief» or «Regenerar» (entry 108): only now does the meeting go to Claude. ok means it started; the brief
+   *  arrives later, with `central-changed`. */
+  brief(id: number): Promise<CentralResult>;
 }
 
 /** What «Sugerir» produced (entry 80 of the bitácora). */

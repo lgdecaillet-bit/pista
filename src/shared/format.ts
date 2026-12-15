@@ -38,3 +38,14 @@ export const minutes = (startedAt: number, endedAt: number) => Math.max(1, Math.
 
 /** «11:02–11:05 · 3 min» for a meeting that ended. */
 export const span = (startedAt: number, endedAt: number) => `${hhmm(startedAt)}–${hhmm(endedAt)} · ${minutes(startedAt, endedAt)} min`;
+
+/** Display names of the models, for people. */
+const MODEL_NAMES: Record<string, string> = {
+  'claude-haiku-5-5': 'Claude Haiku 5.5',
+  'claude-sonnet-5-5': 'Claude Sonnet 5.5',
+};
+/** «claude-haiku-5-5» → «Claude Haiku 5.5»; an unknown id stays as it is. */
+export const modelName = (id: string) => MODEL_NAMES[id] ?? id;
+
+/** What something cost, in words: «menos de un centavo de dólar» or «0,03 USD». */
+export const costLabel = (usd: number) => (usd < 0.01 ? 'menos de un centavo de dólar' : `${usd.toFixed(2).replace('.', ',')} USD`);

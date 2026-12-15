@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  briefInput,
   cleanGuests,
   cleanTitle,
   deleteMeeting,
@@ -17,6 +18,29 @@ import {
 import { Store } from './store';
 
 const T0 = new Date(2026, 11, 15, 11, 2, 30).getTime();
+
+/** A brief as Pista keeps it (shared/brief.ts). */
+const BRIEF = [
+  '## Título sugerido',
+  'Diagnóstico de inventario con Bodega Norte',
+  '',
+  '## Participantes',
+  '- Carla',
+  '',
+  '## Resumen',
+  'Bodega Norte quiere dejar el Excel del inventario. Se acordó partir por un diagnóstico.',
+  '',
+  '## Puntos clave',
+  '- El inventario se lleva en una planilla de Excel.',
+  '',
+  '## Decisiones',
+  '',
+  '## Compromisos',
+  '- Carla: mandar las cotizaciones (___)',
+  '',
+  '## Preguntas abiertas',
+  '- ¿Quién decide la compra?',
+].join('\n');
 let dir: string;
 let store: Store;
 
@@ -128,6 +152,55 @@ describe('Central: renombrar y cambiar los invitados', () => {
   });
 });
 
+describe('Central: el brief', () => {
+  it('el detalle trae el último brief con su modelo, costo y fecha; sin brief, null', () => {
+    const { a, b } = seed();
+    expect(meetingDetail(store, a, b)!.brief).toBeNull();
+    expect(meetingDetail(store, a, b)!.briefWork).toEqual({ making: false, problem: null, needsKey: false });
+    store.replaceDocument(a, { kind: 'brief', body: BRIEF, model: 'claude-haiku-5-5', costUsd: 0.0012, at: T0 });
+    expect(meetingDetail(store, a, b)!.brief).toEqual({ text: BRIEF, model: 'claude-haiku-5-5', costUsd: 0.0012, at: T0 });
+  });
+
+  it('«Regenerar» reemplaza el brief: queda uno solo por reunión', () => {
+    const { a } = seed();
+    store.replaceDocument(a, { kind: 'brief', body: '## Resumen\nPrimero.', model: 'claude-haiku-5-5', costUsd: 0.001, at: T0 });
+    store.replaceDocument(a, { kind: 'brief', body: '## Resumen\nSegundo.', model: 'claude-haiku-5-5', costUsd: 0.002, at: T0 + 1000 });
+    expect(store.countDocuments(a, 'brief')).toBe(1);
+    expect(store.latestDocument(a, 'brief')).toMatchObject({ body: '## Resumen\nSegundo.', costUsd: 0.002, at: T0 + 1000 });
+  });
+
+  it('borrar la reunión borra su brief, y el buscador sigue sano', () => {
+    const { a, b } = seed();
+    store.replaceDocument(a, { kind: 'brief', body: BRIEF, model: 'claude-haiku-5-5', costUsd: 0.0012, at: T0 });
+    store.replaceDocument(b, { kind: 'brief', body: BRIEF, model: 'claude-haiku-5-5', costUsd: 0.0012, at: T0 });
+    expect(deleteMeeting(store, a, null)).toEqual({ ok: true });
+    expect(store.latestDocument(a, 'brief')).toBeNull();
+    expect(store.countDocuments(a, 'brief')).toBe(0);
+    expect(store.latestDocument(b, 'brief')).not.toBeNull();
+    expect(() => store.checkSearchIndex()).not.toThrow();
+  });
+
+  it('arma lo que va a Claude solo para una reunión que terminó y tiene algo que resumir', () => {
+    const { a, b } = seed();
+    updateMeeting(store, a, { guests: ['Ana'] });
+    const r = briefInput(store, a, b);
+    if (!r.ok) throw new Error(r.message);
+    expect(r.input).toMatchObject({ title: 'Reunión del 14 dic, 11:02', guests: ['Ana'], mine: 'Preguntar quién decide la compra' });
+    expect(r.input.lines.map((l) => l.text)).toEqual(['Hola, gracias por recibirnos.', 'El inventario lo llevamos en una planilla de Excel.']);
+    expect(r.input.ai).toContain('## Situación');
+    // In progress: not yet.
+    expect(briefInput(store, b, b)).toEqual({ ok: false, message: 'El brief se arma cuando la reunión termina.' });
+    // Gone.
+    expect(briefInput(store, 999, null).ok).toBe(false);
+    // Nothing said and nothing written: nothing to summarize.
+    const empty = store.startMeeting({ startedAt: T0 + 3_600_000 });
+    store.endMeeting(empty.id, T0 + 3_660_000);
+    const none = briefInput(store, empty.id, null);
+    expect(none.ok).toBe(false);
+    if (!none.ok) expect(none.message).toContain('no hay con qué armar un brief');
+  });
+});
+
 describe('Central: borrar', () => {
   it('borra una reunión con todo lo que tiene, sin dejar huérfanos en el buscador', () => {
     const { a, b } = seed();
@@ -166,6 +239,10 @@ describe('Central: exportar a .md', () => {
         '',
         '- **Fecha:** lunes 14 dic 2026, 11:02–11:05 (3 min)',
         '- **Invitados:** Ana, Pedro',
+        '',
+        '## Brief',
+        '',
+        '_No se armó un brief para esta reunión._',
         '',
         '## Mis notas',
         '',
@@ -206,6 +283,47 @@ describe('Central: exportar a .md', () => {
     expect(md).toContain('_No pediste sugerencias en esta reunión._');
     expect(md).toContain('_No hay transcripción._');
     expect(meetingMarkdown(store, 999)).toBeNull();
+  });
+
+  it('pone el brief arriba, por secciones, y lo que no salió lo dice', () => {
+    const { a } = seed();
+    store.replaceDocument(a, { kind: 'brief', body: BRIEF, model: 'claude-haiku-5-5', costUsd: 0.0012, at: T0 });
+    const md = meetingMarkdown(store, a)!;
+    const top = md.slice(0, md.indexOf('## Mis notas'));
+    expect(top).toBe(
+      [
+        '# Reunión del 14 dic, 11:02',
+        '',
+        '- **Fecha:** lunes 14 dic 2026, 11:02–11:05 (3 min)',
+        '',
+        '## Brief',
+        '',
+        '### Resumen',
+        '',
+        'Bodega Norte quiere dejar el Excel del inventario. Se acordó partir por un diagnóstico.',
+        '',
+        '### Puntos clave',
+        '',
+        '- El inventario se lleva en una planilla de Excel.',
+        '',
+        '### Decisiones',
+        '',
+        '_No salió en la reunión._',
+        '',
+        '### Compromisos',
+        '',
+        '- Carla: mandar las cotizaciones (___)',
+        '',
+        '### Preguntas abiertas',
+        '',
+        '- ¿Quién decide la compra?',
+        '',
+        '',
+      ].join('\n'),
+    );
+    // The offers (title and people) are not part of the sheet.
+    expect(md).not.toContain('Título sugerido');
+    expect(md).not.toContain('Participantes');
   });
 
   it('escribe el archivo con la fecha y el título, sin pisar otro con el mismo nombre', () => {

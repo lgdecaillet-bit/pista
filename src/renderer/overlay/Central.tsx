@@ -3,10 +3,11 @@
 // with its title and guests to edit, its tabs (Brief, Transcripción, Notas, Sugerencias), export to .md and delete,
 // both confirmed here. The meeting in progress goes on top and follows the meeting live.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { clock, DAYS, dayLabel, hhmm, MONTHS, span } from '../../shared/format';
+import { briefMarkdown, NOTHING_SAID, parseBrief, participantOffers, SHEET_SECTIONS, sheetSection, titleOffer, type Brief } from '../../shared/brief';
+import { clock, costLabel, DAYS, dayLabel, hhmm, modelName, MONTHS, span } from '../../shared/format';
 import type { MeetingDetail, MeetingSummary } from '../../shared/ipc';
 import { NOTE_SECTIONS, parseNotes } from '../../shared/notes';
-import { api, Blanks, splitSuggestion, who } from './ui';
+import { api, Blanks, Link, splitSuggestion, who } from './ui';
 
 type DetailTab = 'brief' | 'trans' | 'notas' | 'sugs';
 
@@ -34,6 +35,8 @@ export function Central(props: {
   target: { meetingId: number; n: number } | null;
   /** The meeting in progress, if any: it cannot be deleted from here. */
   liveId: number | null;
+  /** «Conectar»: Conexiones › Claude, for the brief without a key. */
+  connectClaude: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<MeetingSummary[] | null>(null);
@@ -65,6 +68,7 @@ export function Central(props: {
         now={props.now}
         tick={props.tick}
         liveId={props.liveId}
+        connectClaude={props.connectClaude}
         back={() => setOpenId(null)}
         deleted={() => (setOpenId(null), say('Reunión borrada de este computador.'))}
       />
@@ -141,16 +145,34 @@ export function Central(props: {
 }
 
 /** One meeting, with everything kept in it. */
-function MeetingView(props: { id: number; now: number; tick: number; liveId: number | null; back: () => void; deleted: () => void }) {
+function MeetingView(props: {
+  id: number;
+  now: number;
+  tick: number;
+  liveId: number | null;
+  connectClaude: () => void;
+  back: () => void;
+  deleted: () => void;
+}) {
   const [m, setM] = useState<MeetingDetail | null | undefined>(undefined);
-  // The brief arrives in Phase 9: until then the meeting opens on its transcript.
+  // With a brief the meeting opens on it; without one, on its transcript (entry 104).
   const [tab, setTab] = useState<DetailTab>('trans');
+  const picked = useRef<number | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; warn?: boolean } | null>(null);
+  const [copied, setCopied] = useState(false);
   const top = useRef<HTMLDivElement>(null);
 
-  const load = () => api.central.get(props.id).then(setM);
+  const load = () =>
+    api.central.get(props.id).then((d) => {
+      // The first time this meeting opens, its tab: the brief if it has one.
+      if (d && picked.current !== d.id) {
+        picked.current = d.id;
+        setTab(d.brief ? 'brief' : 'trans');
+      }
+      setM(d);
+    });
   useEffect(() => {
     void load();
   }, [props.id, props.tick]);
@@ -185,6 +207,28 @@ function MeetingView(props: { id: number; now: number; tick: number; liveId: num
     setBusy(false);
     setMsg(r.ok ? { text: `Guardada en Descargas: ${r.name}` } : { text: r.message, warn: true });
   };
+  // «Generar brief» and «Regenerar» (entry 108): only now does the meeting go to Claude. It comes back with
+  // central-changed; until then the tab says «Armando el brief…».
+  const generate = async () => {
+    setTab('brief');
+    setMsg(null);
+    const r = await api.central.brief(m.id);
+    if (!r.ok) setMsg({ text: r.message, warn: true });
+    await load();
+  };
+  const brief = m.brief ? parseBrief(m.brief.text).brief : null;
+  const work = m.briefWork;
+  const copyBrief = () => {
+    if (!brief) return;
+    const when = [`${dayLabel(m.startedAt)} ${new Date(m.startedAt).getFullYear()}`, m.endedAt !== null ? span(m.startedAt, m.endedAt) : '']
+      .filter(Boolean)
+      .join(' · ');
+    const guests = m.guests.length ? `\nInvitados: ${m.guests.join(', ')}` : '';
+    api.copy(briefMarkdown(brief, 2, { title: m.title, when: when + guests }) + '\n');
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  const canGenerate = !live && !brief && !work.making && !work.needsKey;
   const n = m.suggestions.length;
   const tabs: [DetailTab, string][] = [
     ['brief', 'Brief'],
@@ -213,10 +257,15 @@ function MeetingView(props: { id: number; now: number; tick: number; liveId: num
         ))}
       </div>
       {tab === 'brief' ? (
-        <div className="box">
-          <b>El brief llega pronto.</b> Al terminar cada reunión, Pista va a armar un resumen sencillo: los puntos clave, las
-          decisiones, los compromisos y las preguntas abiertas.
-        </div>
+        <BriefTab
+          m={m}
+          live={live}
+          brief={brief}
+          generate={() => void generate()}
+          connect={props.connectClaude}
+          addGuests={(names) => void update({ guests: [...m.guests, ...names] })}
+          useTitle={(title) => void update({ title })}
+        />
       ) : tab === 'trans' ? (
         m.transcript.length ? (
           <div className="d-lines">
@@ -260,6 +309,21 @@ function MeetingView(props: { id: number; now: number; tick: number; liveId: num
         <div className="box">No pediste sugerencias en esta reunión.</div>
       )}
       <div className="d-actions">
+        {tab === 'brief' && brief && !live && (
+          <>
+            <button className="btn light sm" data-act="copy-brief" onClick={copyBrief}>
+              {copied ? 'Copiado' : 'Copiar brief'}
+            </button>
+            <button className="btn outline sm" data-act="regen" disabled={work.making || work.needsKey} onClick={() => void generate()}>
+              Regenerar
+            </button>
+          </>
+        )}
+        {tab !== 'brief' && canGenerate && (
+          <button className="btn outline sm" data-act="gen-brief" onClick={() => void generate()}>
+            Generar brief
+          </button>
+        )}
         {!live && (
           <button className="btn outline sm" disabled={busy} onClick={() => void exportMd()}>
             Exportar .md
@@ -283,7 +347,8 @@ function MeetingView(props: { id: number; now: number; tick: number; liveId: num
           onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setConfirmDel(false))}
         >
           <span>
-            ¿Borrar «{m.title}»? Se borran su transcripción, sus notas y sus sugerencias de este computador. No se puede deshacer.
+            ¿Borrar «{m.title}»? Se borran su transcripción, sus notas, sus sugerencias y su brief de este computador. No se puede
+            deshacer.
           </span>
           <button className="btn outline sm" autoFocus onClick={() => setConfirmDel(false)}>
             Cancelar
@@ -294,6 +359,152 @@ function MeetingView(props: { id: number; now: number; tick: number; liveId: num
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The tab Brief (Phase 9, entry 108): nothing goes to Claude until «Generar brief» is pressed. Then «Armando el
+ * brief…», and the brief as a white sheet with no brand (entry 89). Above it, what the brief offers and never does on
+ * its own: the people named who are not guests yet, and a title.
+ */
+function BriefTab(props: {
+  m: MeetingDetail;
+  live: boolean;
+  brief: Brief | null;
+  generate: () => void;
+  connect: () => void;
+  addGuests: (names: string[]) => void;
+  useTitle: (title: string) => void;
+}) {
+  const { m, live, brief } = props;
+  const work = m.briefWork;
+  const [noTitle, setNoTitle] = useState(false);
+  if (live) return <div className="box">El brief se arma cuando la reunión termina: después, pulsa «Generar brief» aquí.</div>;
+  const connect = (
+    <>
+      Para armar el brief, conecta Claude. <Link onClick={props.connect}>Conectar</Link>
+    </>
+  );
+  const people = brief ? participantOffers(brief.participants, m.guests) : [];
+  const title = brief && !noTitle ? titleOffer(brief.title, m.title) : null;
+  return (
+    <div className="brief-tab">
+      {work.making && (
+        <div className="box" role="status">
+          <span className="making">
+            <span className="spinner" />
+            Armando el brief…
+          </span>{' '}
+          Claude está leyendo la reunión; tarda unos segundos.
+        </div>
+      )}
+      {!work.making && work.problem && (
+        <div className="box warn" role="alert">
+          <span>{work.problem}</span>{' '}
+          {work.needsKey ? (
+            <Link onClick={props.connect}>Conectar</Link>
+          ) : (
+            !brief && (
+              <button className="btn outline sm" data-act="regen" onClick={props.generate}>
+                Regenerar
+              </button>
+            )
+          )}
+        </div>
+      )}
+      {!brief && !work.making && !work.problem && (
+        <div className="box brief-invite">
+          {work.needsKey ? (
+            connect
+          ) : (
+            <>
+              <p>
+                <b>Arma el brief de esta reunión.</b> Pista le manda a Claude la transcripción y tus notas, y te devuelve un
+                resumen con los puntos clave, las decisiones, los compromisos y las preguntas abiertas.
+              </p>
+              <p className="t2">Solo se manda al pulsar. Cuesta menos de un centavo de dólar.</p>
+              <button className="btn orange sm" data-act="gen-brief" onClick={props.generate}>
+                Generar brief
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {brief && (people.length > 0 || title) && (
+        <div className="offers">
+          {title && (
+            <div className="offer">
+              <span className="o-q">¿Usar este título?</span>
+              <span className="o-v">«{title}»</span>
+              <button className="btn light sm" data-act="use-title" onClick={() => props.useTitle(title)}>
+                Usar
+              </button>
+              <button className="textlink" onClick={() => setNoTitle(true)}>
+                No, gracias
+              </button>
+            </div>
+          )}
+          {people.length > 0 && (
+            <div className="offer">
+              <span className="o-q">{people.length === 1 ? 'Se nombró a alguien' : 'Se nombró a estas personas'}. ¿Agregar a invitados?</span>
+              <span className="o-people">
+                {people.map((p) => (
+                  <button key={p} className="guest add" data-act="add-guest" title={`Agregar a ${p} a los invitados`} onClick={() => props.addGuests([p])}>
+                    + {p}
+                  </button>
+                ))}
+                {people.length > 1 && (
+                  <button className="textlink" onClick={() => props.addGuests(people)}>
+                    Agregar a todos
+                  </button>
+                )}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+      {brief && <BriefSheet m={m} brief={brief} />}
+      {brief && m.brief && (
+        <p className="fine">
+          Lo armó {modelName(m.brief.model ?? 'Claude')} el {dayLabel(m.brief.at)}, {hhmm(m.brief.at)} · costó {costLabel(m.brief.costUsd)}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The brief as a white sheet with no brand: what «Copiar brief» copies and the .md exports. */
+function BriefSheet({ m, brief }: { m: MeetingDetail; brief: Brief }) {
+  return (
+    <article className="paper">
+      <h2>{m.title}</h2>
+      <p className="pmeta">
+        {dayLabel(m.startedAt)}
+        {m.endedAt !== null && ` · ${span(m.startedAt, m.endedAt)}`}
+        {m.guests.length > 0 && ` · ${m.guests.join(', ')}`}
+      </p>
+      {SHEET_SECTIONS.map((s) => {
+        const items = sheetSection(brief, s);
+        return (
+          <section key={s}>
+            <h4>{s}</h4>
+            {!items.length ? (
+              <p className="none">{NOTHING_SAID}</p>
+            ) : s === 'Resumen' ? (
+              <p>{items[0]}</p>
+            ) : (
+              <ul>
+                {items.map((p) => (
+                  <li key={p}>
+                    <Blanks text={p} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+    </article>
   );
 }
 

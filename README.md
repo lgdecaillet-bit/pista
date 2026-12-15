@@ -27,6 +27,9 @@ Pista se queda a un costado de la pantalla mientras hablas por Meet, Zoom, Teams
 4. **Toma notas**: las tuyas, en un cuaderno que Pista tiene en cuenta al sugerir, y, si lo prendes, las de un
    anotador IA que ordena la reunión en situación, dolores, datos, hipótesis, lo que falta confirmar y los próximos pasos.
 5. **Guarda cada reunión en tu computador**, con su transcripción, sus sugerencias y sus notas. No se sube a ningún lado.
+6. **Arma el brief** de una reunión que terminó, si lo pides con **Generar brief** en la Central: un resumen sencillo
+   con los puntos clave, las decisiones, los compromisos de cada quien y las preguntas que quedaron abiertas, listo para
+   copiar y pegar.
 
 Su ventanita no aparece cuando compartes pantalla ni en las grabaciones. Solo tú la ves.
 
@@ -72,7 +75,7 @@ unos cinco minutos.
 | Clave | Para qué | Cuánto cuesta |
 |---|---|---|
 | **Groq** | Pasa la voz a texto | Gratis y sin tarjeta |
-| **Claude**, de Anthropic | Escribe qué responder cuando pulsas **Sugerir**, y las notas del anotador IA si lo prendes | Se paga por uso: cada sugerencia cuesta menos de un centavo de dólar, y el anotador, unos centavos por hora de reunión |
+| **Claude**, de Anthropic | Escribe qué responder cuando pulsas **Sugerir**, las notas del anotador IA si lo prendes y el brief cuando lo pides | Se paga por uso: cada sugerencia y cada brief cuestan menos de un centavo de dólar, y el anotador, unos centavos por hora de reunión |
 
 Sin la clave de Claude, Pista igual transcribe.
 
@@ -99,7 +102,9 @@ el texto, directo a Claude.
   reunión. En pausa no se escucha ni se transcribe; si pulsas Sugerir, usa lo que ya se oyó.
 - Para mover la ventanita, arrastra su barra. La esfera abre los ajustes al lado, con dos partes:
   - **Central**: tus reuniones guardadas. Buscas en títulos, invitados y transcripciones, y abres una para ver su
-    transcripción, tus notas, las de Pista y las sugerencias. Ahí le cambias el título, le agregas invitados, la
+    brief, su transcripción, tus notas, las de Pista y las sugerencias. En la pestaña **Brief**, **Generar brief** le pide
+    a Claude un resumen de la reunión; **Copiar brief** lo deja listo para pegar y **Regenerar** arma otro en su lugar.
+    Ahí también le cambias el título, le agregas invitados, la
     exportas a un archivo `.md` en tu carpeta Descargas o la borras. La reunión en curso sale arriba.
   - **Conexiones**: tus claves de Groq y de Claude, los atajos y la privacidad.
 
@@ -127,12 +132,13 @@ npm install
 npm start
 ```
 
-- `npm test`: pruebas del corte de frases, filtros, eco, cola de transcripción, cerebro, notas y la Central.
+- `npm test`: pruebas del corte de frases, filtros, eco, cola de transcripción, cerebro, notas, el brief y la Central.
 - `npm run typecheck`
 - `npm run dist`: arma `dist/Pista-Windows.zip`.
 - `npm run fixtures`: arma `test/fixtures/yo.wav` y `ellos.wav` (una conversación con eco simulado) a partir de
   frases grabadas. Las voces no se suben al repo.
 - `npm run test:audio`: corre la app con esa conversación, sin llamada real, y deja `test/fixtures/resultado.json`.
+- Con `--brief`, la prueba con audio también pide el brief al terminar y lo deja en el resultado.
 - `--bienvenida` vuelve a mostrar la bienvenida. `--capturable` (solo en desarrollo) deja que las capturas de
   pantalla vean la ventanita.
 
@@ -144,7 +150,7 @@ descarga apunta siempre a la última.
 
 Pista no tiene servidor propio. El audio va a Groq y el texto a Claude, con tus claves, y sin reunión o en pausa no se
 envía nada. A Claude va texto solo cuando pulsas Sugerir y, si prendiste el anotador IA, cada cierto tiempo durante la
-reunión. Las reuniones y sus notas se guardan solo en tu computador, en `%APPDATA%\pista\pista.db`, y cada una se borra
+reunión, y cuando pulsas Generar brief en la Central. Las reuniones, sus notas y sus briefs se guardan solo en tu computador, en `%APPDATA%\pista\pista.db`, y cada una se borra
 desde la Central.
 Todo el detalle está en la [política de privacidad](PRIVACIDAD.md).
 

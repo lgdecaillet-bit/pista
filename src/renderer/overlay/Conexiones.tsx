@@ -61,7 +61,7 @@ export function Conexiones({ state, editFirst }: { state: OverlayState; editFirs
         )}
       </div>
       <div className="group">
-        <h5>Sugerir y anotar</h5>
+        <h5>Sugerir, anotar y armar el brief</h5>
         <div className="row">
           <span className="ico" style={{ background: '#c96442' }}>
             A
@@ -134,7 +134,7 @@ export function Conexiones({ state, editFirst }: { state: OverlayState; editFirs
           <State ok text="Siempre" />
         </div>
         <div className="kbd-row">
-          A Claude solo va texto cuando pulsas Sugerir
+          A Claude solo va texto cuando pulsas Sugerir o Generar brief
           <State ok text="Siempre" />
         </div>
         <div className="kbd-row">

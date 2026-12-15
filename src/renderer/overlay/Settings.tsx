@@ -19,6 +19,8 @@ export function Settings(props: {
   module: SettingsModule;
   setModule: (m: SettingsModule) => void;
   close: () => void;
+  /** «Conectar» from the Central: Conexiones › Claude. */
+  connectClaude: () => void;
   now: number;
   tick: number;
   target: SettingsTarget | null;
@@ -67,6 +69,7 @@ export function Settings(props: {
             tick={props.tick}
             target={openMeeting}
             liveId={props.state.meeting?.id ?? null}
+            connectClaude={props.connectClaude}
           />
         ) : (
           <Conexiones state={props.state} editFirst={editKey} />

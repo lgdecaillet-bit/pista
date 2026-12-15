@@ -49,6 +49,19 @@ export interface StoredSuggestion {
 export type NoteKind = 'mias' | 'ia';
 export type DocumentKind = 'brief';
 
+export interface StoredDocument {
+  id: number;
+  meetingId: number;
+  kind: DocumentKind;
+  /** The brief as kept (shared/brief.ts). */
+  body: string;
+  /** The model's id («claude-haiku-5-5»); null if unknown. */
+  model: string | null;
+  costUsd: number;
+  /** When it was made, ms since 1970. */
+  at: number;
+}
+
 export interface SearchHit {
   meetingId: number;
   lineId: number;
@@ -339,6 +352,42 @@ export class Store {
       .prepare('INSERT INTO documents (meeting_id, kind, body, model, cost_usd, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(meetingId, d.kind, d.body, d.model, d.costUsd, d.at);
     return Number(r.lastInsertRowid);
+  }
+
+  /**
+   * Keeps a document of that kind as the meeting's only one: «Regenerar» replaces the brief, so the table never grows
+   * with old ones (entry 109). Both steps in one transaction: a failure leaves the old one.
+   */
+  replaceDocument(meetingId: number, d: { kind: DocumentKind; body: string; model: string | null; costUsd: number; at: number }): number {
+    let id = 0;
+    this.tx(() => {
+      this.db.prepare('DELETE FROM documents WHERE meeting_id = ? AND kind = ?').run(meetingId, d.kind);
+      id = this.addDocument(meetingId, d);
+    });
+    return id;
+  }
+
+  /** The newest document of that kind of a meeting; null if it has none. */
+  latestDocument(meetingId: number, kind: DocumentKind): StoredDocument | null {
+    const r = this.db
+      .prepare('SELECT * FROM documents WHERE meeting_id = ? AND kind = ? ORDER BY created_at DESC, id DESC LIMIT 1')
+      .get(meetingId, kind) as Row | undefined;
+    return r
+      ? {
+          id: Number(r.id),
+          meetingId: Number(r.meeting_id),
+          kind: String(r.kind) as DocumentKind,
+          body: String(r.body),
+          model: r.model === null ? null : String(r.model),
+          costUsd: Number(r.cost_usd),
+          at: Number(r.created_at),
+        }
+      : null;
+  }
+
+  /** How many documents of that kind a meeting has (tests: «Regenerar» must not pile them up). */
+  countDocuments(meetingId: number, kind: DocumentKind): number {
+    return Number((this.db.prepare('SELECT count(*) AS n FROM documents WHERE meeting_id = ? AND kind = ?').get(meetingId, kind) as Row).n);
   }
 
   /** FTS5's own check that the search index matches the lines; throws if it does not. For tests and diagnosis. */

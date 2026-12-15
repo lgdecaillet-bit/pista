@@ -15,6 +15,7 @@ Pista solo se comunica con dos servicios, y siempre con las claves que pegas en 
 | El audio de cada frase que se dice en la reunión: tu micrófono («Yo») y el sonido del computador («Ellos») | [Groq](https://groq.com/privacy-policy/), para pasarlo a texto | Desde que pulsas ▶ hasta que terminas la reunión. Antes del ▶ y en pausa no se envía nada |
 | Lo último que se dijo en la reunión, ya en texto (hasta unos 6.000 caracteres), y tus notas de la pestaña **Notas** si escribiste algo | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude escriba qué responder | Solo cuando pulsas **Sugerir** (o <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>), si conectaste Claude |
 | Las frases nuevas de la reunión, ya en texto, y las notas que Pista lleva hasta ese momento | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude ordene las notas de la reunión | Solo si prendiste **Anotador IA** en la pestaña **Notas** (viene apagado): cada 90 segundos, o cada 12 frases, mientras la reunión está en curso, sin pausa y hay frases nuevas, y una vez más al terminarla |
+| La reunión ya terminada, en texto: la transcripción (si es muy larga, sin una parte del medio), tus notas («Mis notas»), las notas de Pista, el título, la fecha y los invitados | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude arme el brief de esa reunión | Solo cuando pulsas **Generar brief** o **Regenerar** en la Central, si conectaste Claude. Nunca se arma solo |
 | Pedidos vacíos, sin audio ni texto de la reunión, para mantener abierta la conexión | Groq y Anthropic | Mientras la reunión está en curso y sin pausa. Solo sirven para que la respuesta llegue más rápido |
 
 Lo que Groq y Anthropic hacen con esos datos lo deciden sus propias políticas, enlazadas en la tabla.
@@ -30,6 +31,7 @@ Pista no tiene publicidad ni estadísticas de uso, y no manda informes de errore
   agregues en la Central, la hora en que empezó y
   terminó, la transcripción (el texto de cada frase, quién la dijo y en qué segundo), las sugerencias de Claude, con lo
   que costó cada una, y las notas: las tuyas («Mis notas») y las del anotador («Notas de Pista»), si estaba prendido.
+  Si pediste el brief, guarda también el último que armó Claude, con lo que costó; **Regenerar** reemplaza el anterior.
   Ese archivo no se cifra aparte: lo protege tu cuenta de Windows, como el resto de tus documentos.
 - Lo que escribes en **Mis notas** antes de pulsar ▶, en el archivo `%APPDATA%\pista\borrador-notas.json`. Al empezar
   la reunión pasa a `pista.db`, con esa reunión, y el archivo se borra.
@@ -47,8 +49,9 @@ Tus reuniones están en la **Central**: la abre la esfera de la ventanita, o **A
 reloj. Se muestra dentro de la misma ventanita, así que tampoco sale cuando compartes pantalla.
 
 - **Borrar reunión**: Pista pide confirmarlo y borra de tu computador su transcripción, sus notas y sus sugerencias. No
-  se puede deshacer. La reunión en curso no se borra: primero termínala con **Terminar**.
-- **Exportar .md**: escribe la reunión (título, fecha, invitados, tus notas, las de Pista, las sugerencias y la
+  se puede deshacer. También borra su brief. La reunión en curso no se borra: primero termínala con **Terminar**.
+- **Copiar brief**: pone el brief en el portapapeles, para pegarlo donde quieras. Pista no lo envía.
+- **Exportar .md**: escribe la reunión (título, fecha, invitados, el brief si lo pediste, tus notas, las de Pista, las sugerencias y la
   transcripción) en un archivo de texto en tu carpeta **Descargas**. Pista no lo envía a ningún lado; desde ahí ese
   archivo es tuyo, y no se borra si después borras la reunión.
 - Para borrar todas juntas: cierra Pista con **Salir de Pista** y borra el archivo `%APPDATA%\pista\pista.db` (y, si
@@ -59,7 +62,9 @@ reloj. Se muestra dentro de la misma ventanita, así que tampoco sale cuando com
 - **Sin reunión** (al abrir Pista, y después de **Terminar**): no escucha, no transcribe y no envía nada.
 - **Pausa** (▶, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd>, o clic derecho en el ícono junto al reloj): durante la
   reunión, deja de escuchar y de enviar audio. A Anthropic solo va texto si pulsas **Sugerir**.
-- Si no pulsas **Sugerir** y el **Anotador IA** está apagado, no se envía nada a Anthropic: la transcripción sigue igual.
+- Si no pulsas **Sugerir** ni **Generar brief** y el **Anotador IA** está apagado, no se envía nada a Anthropic: la
+  transcripción sigue igual.
+- **El brief**: no se arma si no pulsas **Generar brief** o **Regenerar** en la Central.
 - **Anotador IA** (el interruptor al pie de «Notas de Pista», en la pestaña **Notas**): apagado no hace ninguna llamada
   a Claude, y lo que se dice mientras está apagado no se manda después. Pista recuerda cómo lo dejaste.
 - **Salir de Pista** (en el ícono junto al reloj): cierra la app.
@@ -93,16 +98,19 @@ Pista runs on your computer. Plogy operates no server for it and receives no aud
   own key, only when you press **Sugerir** (Ctrl+Alt+Enter).
 - **The AI note-taker** («Anotador IA», off by default): only if you turn it on, the new lines of the transcript and
   the notes so far go to Anthropic every 90 seconds (or every 12 lines) during the meeting, and once more when it ends.
+- **The brief**: only when you press **Generar brief** or **Regenerar** in the Central, a finished meeting (its
+  transcript, without part of the middle if it is very long, your notes, Pista's notes, title, date and guests) goes to
+  Anthropic so Claude can write a summary. It is never made on its own.
 - **Empty keep-alive requests**, with no meeting content, go to Groq and Anthropic during a meeting, while not paused.
 - No ads, no analytics, no crash reports. Audio is never saved.
 - Stored locally, in `%APPDATA%\pista`: your API keys, encrypted by Windows for your user account; a "welcome seen"
   flag, the note-taker switch and the last settings module you opened; your meetings in `pista.db` (title, the guests
   you add, start and end time, the transcript text, Claude's
-  suggestions with their cost, your notes and the note-taker's notes); and the notes you write before pressing ▶, in
+  suggestions with their cost, your notes, the note-taker's notes and the latest brief, if you asked for one); and the notes you write before pressing ▶, in
   `borrador-notas.json`, until the meeting starts. Meetings never leave your computer.
 - Pista opens with no meeting and hears nothing until you press ▶. Pause with Ctrl+Alt+M or quit the app. Nothing goes
-  to Anthropic unless you press Sugerir or turn the note-taker on.
+  to Anthropic unless you press Sugerir or Generar brief, or turn the note-taker on.
 - **The Central** (the sphere of the overlay) lists your meetings, inside the same overlay, so it stays out of a shared
-  screen too. There you delete one meeting (after confirming; not the one in progress) or export it as a `.md` file to
+  screen too. There you read and copy each meeting's brief, delete one meeting with its brief (after confirming; not the one in progress) or export it as a `.md` file to
   your Downloads folder, which is not sent anywhere. To erase all of them, quit Pista and delete
   `%APPDATA%\pista\pista.db`; delete the whole `%APPDATA%\pista` folder to also erase your keys.

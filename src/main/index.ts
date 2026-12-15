@@ -14,6 +14,8 @@
 //                          real Ctrl+Alt+Enter from Windows, to check the global shortcuts while the notebook has focus
 //   --probar-central=30    with --test-audio: at that second, opens the settings on the Central (Phase 8), checks that
 //                          the window widened inside the screen and stays out of a screen capture, and closes them
+//   --brief                with --test-audio --reunion: when the meeting ends, presses «Generar brief» (Phase 9) and
+//                          waits for it, before the export; the summary says what it cost and what it found
 //   --capturable         development only: lets screenshots see the overlay (for documentation)
 //   --bienvenida           opens the welcome again, even if it was already done
 //   --al-iniciar           Windows opened it at sign-in: starts hidden, with no meeting (tray.ts)
@@ -27,6 +29,7 @@ import path from 'node:path';
 import { BET_SILENCE_MS } from '../audio/segmenter';
 import { anthropicBrain, checkAnthropicKey } from '../brain/anthropic';
 import { Asker } from '../brain/ask';
+import { BriefMaker, type BriefResult } from '../brain/brief';
 import { Notetaker, type PassInfo } from '../brain/notetaker';
 import type { Turn } from '../brain/prompt';
 import { BrainError, costUsd, type Brain } from '../brain/provider';
@@ -37,10 +40,11 @@ import { cleanTranscript } from '../stt/filters';
 import { checkGroqKey, GROQ_WARM_URL, GroqError, transcribeGroq } from '../stt/groq';
 import { words } from '../stt/text';
 import { Transcriber } from '../stt/transcriber';
-import { deleteMeeting, exportMeeting, listMeetings, meetingDetail, searchMeetings, updateMeeting } from '../store/central';
+import { briefInput, deleteMeeting, exportMeeting, listMeetings, meetingDetail, searchMeetings, updateMeeting } from '../store/central';
 import { carryDraft, NotesDraft, PrefsFile } from '../store/local';
 import { Store } from '../store/store';
 import { countNotes, NOTE_SECTIONS, parseNotes } from '../shared/notes';
+import { parseBrief, participantOffers, SHEET_SECTIONS, sheetSection } from '../shared/brief';
 import type {
   CentralResult,
   EngineCommand,
@@ -48,6 +52,7 @@ import type {
   EngineEvent,
   KeyResult,
   Line,
+  MeetingDetail,
   MeetingNow,
   MeetingPatch,
   OverlayEvent,
@@ -303,6 +308,66 @@ const notetaker = new Notetaker(
 );
 notetaker.setOn(state.annotator);
 
+// ---- The brief (Phase 9, entry 108): made only when «Generar brief» or «Regenerar» is pressed in the Central. ----
+
+/** The briefs made and the problems, for the summary of the test mode. */
+const briefRuns: BriefResult[] = [];
+const briefProblems: { meetingId: number; message: string }[] = [];
+
+const briefMaker = new BriefMaker(null, {
+  onBrief: (meetingId, r) => {
+    briefRuns.push(r);
+    if (deleted.has(meetingId)) return log(`(brief tardío de la reunión ${meetingId}, que se borró: descartado)`);
+    // «Regenerar» replaces the one that was there (entry 109).
+    save('el brief', (s) => s.replaceDocument(meetingId, { kind: 'brief', body: r.text, model: r.model, costUsd: r.costUsd, at: Date.now() }));
+    log(
+      `brief de la reunión ${meetingId}: ${r.ms} ms, ${r.costUsd.toFixed(5)} USD` +
+        (r.omitted ? `, sin ${r.omitted} frases del medio` : '') +
+        (r.cut ? ' (cortado en su tope)' : '') +
+        (r.droppedNames.length ? `; nombres que no se dijeron, descartados: ${r.droppedNames.join(', ')}` : ''),
+    );
+    notifyCentral();
+  },
+  onProblem: (meetingId, e) => {
+    briefProblems.push({ meetingId, message: e.message });
+    log(`problema del brief (reunión ${meetingId}):`, e.message);
+    const raw = (e as Error & { raw?: string }).raw;
+    if (testDir && raw !== undefined) log(`  respuesta del brief (${raw.length} caracteres): ${JSON.stringify(raw.slice(0, 600))}`);
+    if (e instanceof BrainError && e.kind === 'key') {
+      state.brainProblem = e.message;
+      useBrainKey(null);
+    }
+    notifyCentral();
+  },
+  onChange: () => notifyCentral(),
+});
+
+/** «Generar brief» or «Regenerar» for a meeting that ended: checked here, then the meeting goes to Claude. */
+function requestBrief(id: number): CentralResult {
+  if (!store) return { ok: false, message: 'No pude leer la base de reuniones.' };
+  let r: ReturnType<typeof briefInput>;
+  try {
+    r = briefInput(store, id, state.meeting?.id ?? null);
+  } catch (err) {
+    log('brief: no pude leer la reunión:', (err as Error).message);
+    return { ok: false, message: 'No pude leer la reunión.' };
+  }
+  if (!r.ok) return r;
+  const started = briefMaker.generate(id, r.input);
+  if (started === 'no-brain') return { ok: false, message: 'Para armar el brief, conecta Claude.' };
+  log(
+    started === 'busy'
+      ? `brief de la reunión ${id}: ya se está armando`
+      : `brief de la reunión ${id}: pedido (${r.input.lines.length} frases a Claude)`,
+  );
+  return { ok: true };
+}
+
+/** The detail of a meeting with what main knows of its brief right now. */
+function withBriefWork(d: MeetingDetail | null): MeetingDetail | null {
+  return d && { ...d, briefWork: { making: briefMaker.making(d.id), problem: briefMaker.problem(d.id), needsKey: !briefMaker.hasBrain } };
+}
+
 /** The switch «Anotador IA»: remembered for the next meetings, and kept with the meeting in progress. */
 function setAnnotator(on: boolean) {
   state.annotator = on;
@@ -507,8 +572,10 @@ function useBrainKey(k: string | null) {
   } else if (state.brain !== 'skipped') {
     state.brain = 'needs-key';
   }
-  // The note-taker uses the same key; without one it makes no call.
+  // The note-taker and the brief use the same key; without one they make no call.
   notetaker.setBrain(brain);
+  briefMaker.setBrain(brain);
+  notifyCentral();
   syncWarmer();
   pushState();
 }
@@ -908,6 +975,9 @@ async function probeCentral() {
 
 /** With Groq at its free limit the queue retries forever: the test stops waiting after this and says so (entry 100). */
 const TEST_IDLE_WAIT_MS = 45_000;
+/** --brief: «Generar brief» when the test meeting ends, waiting this long at most. */
+const wantBrief = process.argv.includes('--brief');
+const BRIEF_TEST_WAIT_MS = 90_000;
 
 async function finishTest() {
   const idle = await Promise.race([transcriber.idle().then(() => true), new Promise<false>((r) => setTimeout(() => r(false), TEST_IDLE_WAIT_MS))]);
@@ -942,6 +1012,40 @@ async function finishTest() {
         }
       : null;
   const aiKept = kept?.ai ? parseNotes(kept.ai).notes : null;
+  // The brief (Phase 9): «Generar brief» pressed through the same path as the Central, and awaited before the export,
+  // so the .md carries it. Up to BRIEF_TEST_WAIT_MS.
+  let briefSummary: Record<string, unknown> | null = null;
+  if (wantBrief && saved && store && saved.id > 0) {
+    const asked = requestBrief(saved.id);
+    log(asked.ok ? 'brief (prueba): pedido' : `brief (prueba): no se pudo pedir: ${asked.message}`);
+    const t0 = Date.now();
+    if (asked.ok)
+      await Promise.race([briefMaker.wait(saved.id), new Promise((r) => setTimeout(r, BRIEF_TEST_WAIT_MS))]);
+    const run = briefRuns.find((b) => b.meetingId === saved.id);
+    const doc = store.latestDocument(saved.id, 'brief');
+    const made = doc ? parseBrief(doc.body).brief : null;
+    const guests = store.meeting(saved.id)?.guests ?? [];
+    briefSummary = {
+      pedido: asked.ok ? true : asked.message,
+      esperaMs: Date.now() - t0,
+      problema: briefProblems.find((p) => p.meetingId === saved.id)?.message ?? null,
+      enLaBase: !!doc,
+      // One brief per meeting, however many times it is asked (entry 109).
+      filasEnLaBase: store.countDocuments(saved.id, 'brief'),
+      modelo: doc?.model ?? null,
+      costoUsd: run ? +run.costUsd.toFixed(5) : null,
+      ms: run?.ms ?? null,
+      tokens: run ? run.usage : null,
+      cortado: run?.cut ?? null,
+      frasesOmitidas: run?.omitted ?? null,
+      tituloSugerido: made?.title ?? null,
+      participantes: made?.participants ?? null,
+      participantesOfrecidos: made ? participantOffers(made.participants, guests) : null,
+      nombresDescartados: run?.droppedNames ?? null,
+      secciones: made ? Object.fromEntries(SHEET_SECTIONS.map((s) => [s, sheetSection(made, s).length])) : null,
+      texto: doc?.body ?? null,
+    };
+  }
   // The Central with the meeting just saved (Phase 8): it is in the list, it opens whole, and it exports to .md.
   const exported = saved && store && saved.id > 0 ? exportMeeting(store, saved.id, path.join(testDir!, 'descargas')) : null;
   const md = exported?.ok ? fs.readFileSync(exported.file, 'utf8') : '';
@@ -955,7 +1059,8 @@ async function finishTest() {
         md: exported?.ok
           ? {
               caracteres: md.length,
-              secciones: ['## Mis notas', '## Notas de Pista', '## Sugerencias', '## Transcripción'].filter((h) => md.includes(h)),
+              secciones: ['## Brief', '## Mis notas', '## Notas de Pista', '## Sugerencias', '## Transcripción'].filter((h) => md.includes(h)),
+              conBrief: md.includes('### Resumen'),
               frases: (md.match(/^\*\*\d+:\d\d · (Yo|Ellos):\*\*/gm) ?? []).length,
             }
           : null,
@@ -1006,6 +1111,7 @@ async function finishTest() {
     },
     foco: focusProbe,
     central: centralSummary,
+    brief: briefSummary,
     // false: the test closed with transcriptions still waiting (Groq at its limit, or no network).
     transcripcionAlDia: idle,
   };
@@ -1026,6 +1132,14 @@ async function finishTest() {
     log(
       `central: en la lista ${c.enLaLista ? 'sí' : 'NO'}, detalle ${c.detalleCompleto ? 'completo' : 'INCOMPLETO'}, .md ${c.md ? `con ${c.md.frases} frases y ${c.md.secciones.length} secciones` : `no: ${c.exportada}`}`,
     );
+  if (briefSummary) {
+    const b = briefSummary;
+    log(
+      b.enLaBase
+        ? `brief: ${b.costoUsd} USD en ${b.ms} ms; título «${b.tituloSugerido}»; participantes: ${(b.participantes as string[]).join(', ') || 'ninguno'}; secciones ${JSON.stringify(b.secciones)}`
+        : `brief: NO quedó en la base (${b.problema ?? b.pedido})`,
+    );
+  }
   log(`resumen en ${out}`);
   app.quit();
 }
@@ -1235,7 +1349,11 @@ function wireCentral() {
   ipcMain.handle('central:search', (_e, text: unknown) =>
     run('buscar', (s) => searchMeetings(s, String(text ?? '').slice(0, 200), liveId()), []),
   );
-  ipcMain.handle('central:get', (_e, id: unknown) => run('leer la reunión', (s) => meetingDetail(s, idOf(id), liveId()), null));
+  ipcMain.handle('central:get', (_e, id: unknown) =>
+    run('leer la reunión', (s) => withBriefWork(meetingDetail(s, idOf(id), liveId())), null),
+  );
+  // «Generar brief» and «Regenerar» (entry 108): the number is checked like the others; briefInput checks the rest.
+  ipcMain.handle('central:brief', (_e, id: unknown) => requestBrief(idOf(id)));
   ipcMain.handle('central:update', (_e, id: unknown, patch: MeetingPatch | undefined) => {
     const n = idOf(id);
     const clean: MeetingPatch = {
@@ -1257,6 +1375,8 @@ function wireCentral() {
     const r = run('borrar la reunión', (s) => deleteMeeting(s, n, liveId()), FAIL);
     if (!r.ok) return r;
     deleted.add(n);
+    // A brief on its way for it is dropped.
+    briefMaker.cancel(n);
     log(`reunión ${n} borrada desde la Central`);
     if (state.saved?.id === n) {
       state.saved = null;
@@ -1389,6 +1509,7 @@ app.on('will-quit', () => {
   // «Mis notas» written in the last half second (the draft, with no meeting) are not lost.
   if (myNotesTimer) saveMyNotes();
   notetaker.stop();
+  briefMaker.stop();
   warmer.stop();
   earWarmer.stop();
   globalShortcut.unregisterAll();

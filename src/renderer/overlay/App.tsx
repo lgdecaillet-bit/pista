@@ -432,6 +432,7 @@ export function App() {
         module={module}
         setModule={chooseModule}
         close={() => setSettings(false)}
+        connectClaude={() => openSettings({ key: 'anthropic' })}
         now={now}
         tick={tick}
         target={target}
@@ -459,8 +460,8 @@ function PlayButton({ meeting, paused, disabled }: { meeting: boolean; paused: b
   );
 }
 
-/** «Reunión guardada»: what was just saved, with «Abrir en la Central» (Phase 8). The brief (Phase 9) goes in its
- *  bottom row too. */
+/** «Reunión guardada»: what was just saved, with «Abrir en la Central» (Phase 8). It does not offer the brief:
+ *  that is asked for only in the Central, with «Generar brief» (entry 108). */
 function SavedCard({ m, open }: { m: SavedMeeting; open: () => void }) {
   return (
     <div className="saved" aria-live="polite">
