@@ -75,6 +75,62 @@ export interface OverlayState {
   annotator: boolean;
   /** The last pass of the note-taker failed, in words for the user; null when it did not. */
   notesProblem: string | null;
+  /** The module the settings open on: the last one used (Phase 8). */
+  module: SettingsModule;
+}
+
+/** The two modules of the settings that the sphere opens (entry 82): the meetings, and the keys with the rest. */
+export type SettingsModule = 'central' | 'conexiones';
+export type KeyName = 'groq' | 'anthropic';
+
+/** A meeting in the list of the Central (Phase 8). */
+export interface MeetingSummary {
+  id: number;
+  title: string;
+  /** ms since 1970. */
+  startedAt: number;
+  /** null while it is in progress. */
+  endedAt: number | null;
+  guests: string[];
+  lines: number;
+  suggestions: number;
+  /** Notes with something written: mine, Pista's, or both. */
+  notes: number;
+  /** It is the meeting in progress. */
+  live: boolean;
+  /** Searching: the line where the words were found, with them between «[» and «]». null when the title or a guest
+   *  matched, or with no search. */
+  hit: string | null;
+}
+
+/** A meeting opened in the Central, with everything kept in it: the lists instead of their counts. */
+export interface MeetingDetail extends Omit<MeetingSummary, 'lines' | 'suggestions'> {
+  transcript: { id: number; speaker: Speaker; start: number; text: string }[];
+  suggestions: { id: number; at: number; question: string; text: string; model: string | null }[];
+  /** «Mis notas» ('' if none). */
+  mine: string;
+  /** «Notas de Pista», as kept (shared/notes.ts); '' if none. */
+  ai: string;
+}
+
+/** What may change of a meeting from the Central. */
+export interface MeetingPatch {
+  title?: string;
+  guests?: string[];
+}
+
+export type CentralResult = { ok: true } | { ok: false; message: string };
+export type ExportResult = { ok: true; file: string; name: string; folder: string } | { ok: false; message: string };
+
+/** The handlers of the Central, through window.overlay (main calls src/store/central.ts). */
+export interface CentralApi {
+  list(): Promise<MeetingSummary[]>;
+  search(text: string): Promise<MeetingSummary[]>;
+  get(id: number): Promise<MeetingDetail | null>;
+  update(id: number, patch: MeetingPatch): Promise<CentralResult>;
+  delete(id: number): Promise<CentralResult>;
+  /** Writes the meeting as .md in the Downloads folder, without a dialog (a dialog would show in a shared screen). */
+  export(id: number): Promise<ExportResult>;
 }
 
 /** What «Sugerir» produced (entry 80 of the bitácora). */
@@ -114,7 +170,13 @@ export type OverlayEvent =
   | { type: 'my-notes'; text: string }
   /** «Notas de Pista» of the meeting in progress, as kept (see shared/notes.ts); '' with no meeting. `fresh`: the
    *  note-taker just wrote them, so the tab shows its dot if nobody is looking at it. */
-  | { type: 'ai-notes'; text: string; fresh: boolean };
+  | { type: 'ai-notes'; text: string; fresh: boolean }
+  /** Something saved changed (a line, a suggestion, notes, a title, a meeting started, ended or deleted): the Central,
+   *  if open, reads again. */
+  | { type: 'central-changed' }
+  /** Open the settings (the tray's «Abrir la Central», the test mode): on a module, a meeting or a key. */
+  | { type: 'open-settings'; module?: SettingsModule; meetingId?: number; key?: KeyName }
+  | { type: 'close-settings' };
 
 export type KeyResult = { ok: boolean; message?: string };
 
@@ -129,7 +191,11 @@ export interface OverlayApi {
   /** «Terminar», already confirmed in the panel. */
   endMeeting(): void;
   hide(): void;
-  resize(height: number): void;
+  /** The size the content needs. The width grows with the settings open; main keeps it on the screen. */
+  resize(size: { width: number; height: number }): void;
+  /** The settings moved to this module: they open on it next time. */
+  setModule(m: SettingsModule): void;
+  central: CentralApi;
   openKeys(): void;
   openBrainKeys(): void;
   /** «Sugerir»: what to say now, thought at this moment (entry 80). */

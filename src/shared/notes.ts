@@ -7,6 +7,16 @@ export const NOTE_SECTIONS = ['Situación', 'Dolores', 'Datos', 'Hipótesis', 'P
 export type NoteSection = (typeof NOTE_SECTIONS)[number];
 export type Notes = Record<NoteSection, string[]>;
 
+/** What each section is for, as the note-taker's prompt explains it. Never a point: the AI sometimes copies it as one. */
+export const NOTE_HINTS: Record<NoteSection, string> = {
+  Situación: 'quiénes son, qué hacen y el contexto del problema.',
+  Dolores: 'lo que les duele, les cuesta o les preocupa.',
+  Datos: 'cifras, fechas, plazos, nombres, cargos y herramientas que se dijeron.',
+  Hipótesis: 'posibles causas o soluciones que se deducen de lo dicho.',
+  'Por confirmar': 'lo que falta saber, quedó en el aire o se contradice.',
+  'Próximos pasos': 'acuerdos y compromisos; quién hace qué y para cuándo.',
+};
+
 /** At most this many points per section, whatever the AI writes. */
 export const MAX_POINTS = 12;
 
@@ -52,7 +62,7 @@ export function parseNotes(text: string): ParsedNotes {
   let current: NoteSection | null = null;
   const add = (section: NoteSection, raw: string) => {
     const point = raw.replace(/^\*\*(.+)\*\*$/, '$1').trim();
-    if (!point || NOTHING.test(point)) return;
+    if (!point || NOTHING.test(point) || plain(point) === plain(NOTE_HINTS[section])) return;
     const list = notes[section];
     if (list.length < MAX_POINTS && !list.some((p) => plain(p) === plain(point))) list.push(point);
   };

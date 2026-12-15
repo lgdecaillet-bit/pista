@@ -5,6 +5,7 @@
 //
 // No Electron here. A null file keeps everything in memory (the test mode, so it never touches the user's files).
 import fs from 'node:fs';
+import type { SettingsModule } from '../shared/ipc';
 import type { Store } from './store';
 
 function readJson(file: string | null): Record<string, unknown> | null {
@@ -62,10 +63,15 @@ export function carryDraft(draft: NotesDraft, store: Store, meetingId: number, a
 export interface Prefs {
   /** The switch «Anotador IA», for the next meetings. */
   annotator: boolean;
+  /** The module the settings open on: the last one used (Phase 8). */
+  module: SettingsModule;
 }
 
-/** Entry 96: the note-taker spends the user's credit without being asked, so it comes off. */
-export const DEFAULT_PREFS: Prefs = { annotator: false };
+/** Entry 96: the note-taker spends the user's credit without being asked, so it comes off. The settings open first
+ *  on the Central, as in the mockup. */
+export const DEFAULT_PREFS: Prefs = { annotator: false, module: 'central' };
+
+const MODULES: readonly SettingsModule[] = ['central', 'conexiones'];
 
 /** preferencias.json */
 export class PrefsFile {
@@ -73,7 +79,10 @@ export class PrefsFile {
 
   constructor(private readonly file: string | null) {
     const v = readJson(file);
-    this.prefs = { annotator: typeof v?.anotador === 'boolean' ? v.anotador : DEFAULT_PREFS.annotator };
+    this.prefs = {
+      annotator: typeof v?.anotador === 'boolean' ? v.anotador : DEFAULT_PREFS.annotator,
+      module: MODULES.includes(v?.ajustes as SettingsModule) ? (v!.ajustes as SettingsModule) : DEFAULT_PREFS.module,
+    };
   }
 
   get(): Prefs {
@@ -82,6 +91,6 @@ export class PrefsFile {
 
   set(p: Partial<Prefs>): void {
     this.prefs = { ...this.prefs, ...p };
-    if (this.file) writeJson(this.file, { anotador: this.prefs.annotator });
+    if (this.file) writeJson(this.file, { anotador: this.prefs.annotator, ajustes: this.prefs.module });
   }
 }

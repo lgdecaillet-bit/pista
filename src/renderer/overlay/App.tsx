@@ -1,18 +1,17 @@
 // The overlay, on the design of the approved mockups (entries 61, 62 and 89 of the bitácora): a bar with the sphere,
 // the tabs En vivo | Notas, the clock, «Sugerir», ▶/Pause and Hide. En vivo has the suggestion card and the
-// transcript; Notas has «Mis notas» and «Notas de Pista» (Phase 7, entry 82). The sphere opens a small settings view.
-// «Sugerir» asks only when pressed (entry 80). Pista opens with no meeting: ▶ starts it and «Terminar», at the foot,
-// ends it after asking (entry 81).
+// transcript; Notas has «Mis notas» and «Notas de Pista» (Phase 7, entry 82). The sphere opens the settings beside the
+// column, with two modules, Central and Conexiones (Phase 8, Settings.tsx). «Sugerir» asks only when pressed (entry
+// 80). Pista opens with no meeting: ▶ starts it and «Terminar», at the foot, ends it after asking (entry 81).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { KeyResult, Line, OverlayApi, OverlayState, SavedMeeting, Speaker, Suggestion } from '../../shared/ipc';
+import { clock, hhmm, minutes } from '../../shared/format';
+import type { KeyName, KeyResult, Line, OverlayState, SavedMeeting, SettingsModule, Speaker, Suggestion } from '../../shared/ipc';
 import { NOTE_SECTIONS, countNotes, parseNotes, type Notes } from '../../shared/notes';
+import { Settings, type SettingsTarget } from './Settings';
+import { api, Blanks, COLUMN_WIDTH, Dots, Link, splitSuggestion, who, WIDE_WIDTH } from './ui';
 
-declare global {
-  interface Window {
-    overlay: OverlayApi;
-  }
-}
-const api = window.overlay;
+/** The height of the settings: as in the mockup, but never taller than the screen it is on. */
+const settingsHeight = () => Math.max(360, Math.min(620, window.screen.availHeight - 70));
 
 const INITIAL: OverlayState = {
   needsKey: false,
@@ -30,36 +29,34 @@ const INITIAL: OverlayState = {
   askKey: false,
   annotator: false,
   notesProblem: null,
+  module: 'central',
 };
 
 type Tab = 'live' | 'notes';
 type Seg = 'mine' | 'ai';
 const pointKey = (s: string, p: string) => `${s}\n${p}`;
 
-function clock(ms: number) {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
-  return (h ? `${h}:${String(m).padStart(2, '0')}` : String(m)) + ':' + String(r).padStart(2, '0');
-}
-const who = (s: Speaker) => (s === 'yo' ? 'Yo' : 'Ellos');
-const hhmm = (at: number) => new Date(at).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false });
-
 export function App() {
   const [state, setState] = useState(INITIAL);
+  const stateRef = useRef(INITIAL);
   const [lines, setLines] = useState<Line[]>([]);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   /** The suggestion on the card, by id; null when the card is closed. */
   const [viewing, setViewing] = useState<number | null>(null);
+  /** The settings are open beside the column (Phase 8). */
   const [settings, setSettings] = useState(false);
-  /** Which key the settings open on, when a notice sends the user there. */
-  const [settingsKey, setSettingsKey] = useState<KeyName | null>(null);
+  const [module, setModule] = useState<SettingsModule>('central');
+  /** What the settings open on when something sends the user there: a meeting of the Central, or a key. */
+  const [target, setTarget] = useState<SettingsTarget | null>(null);
+  /** Goes up when main says something saved changed: the Central reads again. */
+  const [tick, setTick] = useState(0);
   const [now, setNow] = useState(Date.now());
   /** «Terminar» was pressed once: the foot asks to confirm. */
   const [confirmEnd, setConfirmEnd] = useState(false);
   /** «Sugerir» was pressed before ▶: a short notice says why nothing happens (entry 93). */
   const [needMeeting, setNeedMeeting] = useState(false);
   const needTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const root = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   /** En vivo or Notas; «Sugerir» always goes back to En vivo. */
   const [tab, setTab] = useState<Tab>('live');
@@ -73,9 +70,30 @@ export function App() {
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const aiRef = useRef('');
 
+  const nTarget = useRef(0);
+  /** Opens the settings: on the module asked for (a meeting is in the Central, a key in Conexiones), or on the last one
+   *  used, which main remembers (Phase 8). Only reads refs and setters: the event listener below keeps it. */
+  const openSettings = (o: { module?: SettingsModule; meetingId?: number; key?: KeyName } = {}) => {
+    const m = o.module ?? (o.key ? 'conexiones' : o.meetingId !== undefined ? 'central' : stateRef.current.module);
+    setModule(m);
+    if (m !== stateRef.current.module) api.setModule(m);
+    setTarget(o.meetingId !== undefined || o.key ? { meetingId: o.meetingId, key: o.key, n: ++nTarget.current } : null);
+    setSettings(true);
+  };
+  const chooseModule = (m: SettingsModule) => {
+    setModule(m);
+    setTarget(null);
+    api.setModule(m);
+  };
+
   useEffect(() => {
     api.onEvent((e) => {
-      if (e.type === 'state') setState(e.state);
+      if (e.type === 'state') {
+        stateRef.current = e.state;
+        setState(e.state);
+      } else if (e.type === 'central-changed') setTick((t) => t + 1);
+      else if (e.type === 'open-settings') openSettings(e);
+      else if (e.type === 'close-settings') setSettings(false);
       else if (e.type === 'my-notes') setMyNotes(e.text);
       else if (e.type === 'ai-notes') {
         const before = parseNotes(aiRef.current).notes;
@@ -123,21 +141,28 @@ export function App() {
     return () => (clearInterval(t), window.removeEventListener('keydown', esc));
   }, []);
 
-  // The window follows the height of its content.
+  // The window follows the height of its content, and widens while the settings are open (main keeps it on screen).
+  const settingsOpen = useRef(false);
+  settingsOpen.current = settings;
+  const sendSize = () => {
+    const el = frame.current;
+    if (el) api.resize({ width: settingsOpen.current ? WIDE_WIDTH : COLUMN_WIDTH, height: el.getBoundingClientRect().height + 2 });
+  };
   useLayoutEffect(() => {
-    const el = root.current;
+    const el = frame.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => api.resize(el.getBoundingClientRect().height + 2));
+    const ro = new ResizeObserver(sendSize);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  useLayoutEffect(sendSize, [settings]);
 
   useEffect(() => {
     body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' });
   }, [lines, state.speaking, tab]);
 
-  // Looking at «Notas de Pista» takes the dot away.
-  const seeingAi = !settings && tab === 'notes' && seg === 'ai';
+  // Looking at «Notas de Pista» takes the dot away (the settings open beside it, not over it).
+  const seeingAi = tab === 'notes' && seg === 'ai';
   useEffect(() => {
     if (seeingAi && unseen) setUnseen(false);
   }, [seeingAi, unseen]);
@@ -157,14 +182,15 @@ export function App() {
   const thinking = suggestions.some((x) => x.writing);
 
   return (
-    <div className={'stack' + (live ? ' live' : '')} ref={root}>
+    <div className="frame" ref={frame}>
+    <div className={'stack' + (live ? ' live' : '')}>
       <div className="bar glass" role="toolbar" aria-label="Pista">
         <button
           className="sphere-btn"
           aria-label="Ajustes"
           aria-expanded={settings}
           title="Ajustes"
-          onClick={() => (setSettingsKey(null), setSettings((v) => !v))}
+          onClick={() => (settings ? setSettings(false) : openSettings())}
         >
           <span className="sphere" />
         </button>
@@ -181,17 +207,17 @@ export function App() {
               className="tab"
               role="tab"
               data-tab={id}
-              aria-selected={!settings && tab === id}
-              onClick={() => (setSettings(false), setTab(id))}
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
             >
               {name}
-              {id === 'notes' && unseen && (tab !== 'notes' || settings) && <span className="badge" aria-label="Pista anotó algo nuevo" />}
+              {id === 'notes' && unseen && tab !== 'notes' && <span className="badge" aria-label="Pista anotó algo nuevo" />}
             </button>
           ))}
         </div>
         <span className="rec" title={status}>
           <i />
-          {clock(meeting ? now - meeting.startedAt : 0)}
+          {clock(meeting ? (now - meeting.startedAt) / 1000 : 0)}
         </span>
         <button
           className={'sug-btn' + (thinking ? ' busy' : '')}
@@ -211,9 +237,7 @@ export function App() {
       </div>
 
       <section className="panel glass">
-        {settings ? (
-          <Settings state={state} editFirst={settingsKey} close={() => setSettings(false)} />
-        ) : tab === 'notes' ? (
+        {tab === 'notes' ? (
           <NotesPane
             state={state}
             seg={seg}
@@ -223,7 +247,7 @@ export function App() {
             setMine={(t) => (setMyNotes(t), api.setNotes(t))}
             ai={ai}
             fresh={fresh}
-            connectClaude={() => (setSettingsKey('anthropic'), setSettings(true))}
+            connectClaude={() => openSettings({ key: 'anthropic' })}
           />
         ) : state.needsKey ? (
           <KeyCard
@@ -247,7 +271,7 @@ export function App() {
                 <b>{state.storeProblem}</b>
               </p>
             )}
-            {!meeting && state.saved && <SavedCard m={state.saved} />}
+            {!meeting && state.saved && <SavedCard m={state.saved} open={() => openSettings({ meetingId: state.saved!.id })} />}
             {!meeting && needMeeting && (
               <p className="notice">
                 <b>Primero empieza la reunión con ▶.</b> Sin reunión, Pista no escucha y no tiene qué leer.
@@ -266,7 +290,7 @@ export function App() {
                 {state.groqLimit && (
                   <>
                     {' '}
-                    <Link onClick={() => (setSettingsKey('groq'), setSettings(true))}>Usar otra clave</Link>
+                    <Link onClick={() => openSettings({ key: 'groq' })}>Usar otra clave</Link>
                   </>
                 )}
               </div>
@@ -338,7 +362,7 @@ export function App() {
                 <div className={'ln ' + l.speaker} key={l.id}>
                   <span className={'who ' + l.speaker}>{who(l.speaker)}</span>
                   <p>{l.text}</p>
-                  <time>{clock(l.start * 1000)}</time>
+                  <time>{clock(l.start)}</time>
                 </div>
               ))}
               {(['ellos', 'yo'] as const).map(
@@ -358,8 +382,7 @@ export function App() {
           </>
         )}
 
-        {!settings &&
-          tab === 'live' &&
+        {tab === 'live' &&
           (meeting && confirmEnd && !state.ending ? (
             <div className="foot confirm" role="alertdialog" aria-label="Terminar la reunión">
               <span className="ask">¿Terminar la reunión? Queda guardada en este computador.</span>
@@ -403,6 +426,19 @@ export function App() {
           ))}
       </section>
     </div>
+    {settings && (
+      <Settings
+        state={state}
+        module={module}
+        setModule={chooseModule}
+        close={() => setSettings(false)}
+        now={now}
+        tick={tick}
+        target={target}
+        height={settingsHeight()}
+      />
+    )}
+    </div>
   );
 }
 
@@ -423,21 +459,24 @@ function PlayButton({ meeting, paused, disabled }: { meeting: boolean; paused: b
   );
 }
 
-/** «Reunión guardada»: what was just saved. The brief (Phase 9) and «Abrir en la Central» (Phase 8) go in its
- *  bottom row, where it now says where the meeting is kept. */
-function SavedCard({ m }: { m: SavedMeeting }) {
-  const minutes = Math.max(1, Math.round((m.endedAt - m.startedAt) / 60000));
+/** «Reunión guardada»: what was just saved, with «Abrir en la Central» (Phase 8). The brief (Phase 9) goes in its
+ *  bottom row too. */
+function SavedCard({ m, open }: { m: SavedMeeting; open: () => void }) {
   return (
     <div className="saved" aria-live="polite">
       <span className="kicker">Reunión guardada</span>
       <p className="t">{m.title}</p>
       <p className="m">
-        {hhmm(m.startedAt)}–{hhmm(m.endedAt)} · {minutes} min · {m.lines} {m.lines === 1 ? 'frase' : 'frases'} · {m.suggestions}{' '}
-        {m.suggestions === 1 ? 'sugerencia' : 'sugerencias'}
+        {hhmm(m.startedAt)}–{hhmm(m.endedAt)} · {minutes(m.startedAt, m.endedAt)} min · {m.lines} {m.lines === 1 ? 'frase' : 'frases'} ·{' '}
+        {m.suggestions} {m.suggestions === 1 ? 'sugerencia' : 'sugerencias'}
         {m.notes > 0 && ' · con notas'}
       </p>
       <div className="row-a">
         <span className="ok">Guardada solo en este computador</span>
+        <span className="grow" />
+        <button className="btn light sm" onClick={open}>
+          Abrir en la Central
+        </button>
       </div>
     </div>
   );
@@ -574,8 +613,7 @@ function SuggestionCard(props: {
 }) {
   const { s, index, total } = props;
   const [copied, setCopied] = useState(false);
-  const [main, ...rest] = s.text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const supports = rest.map((l) => l.replace(/^[-•]\s*/, ''));
+  const { main, supports } = splitSuggestion(s.text);
   const thinking = s.writing && s.question === null;
   const caretAt = s.writing ? (supports.length ? supports.length - 1 : -1) : null;
   return (
@@ -652,28 +690,13 @@ function SuggestionCard(props: {
           )}
           {!s.writing && !s.error && (
             <p className="say-meta">
-              {clock(s.at - props.startedAt)}
+              {clock((s.at - props.startedAt) / 1000)}
               {s.ms !== null && <> · empezó a verse {(s.ms / 1000).toFixed(1).replace('.', ',')} s después de pulsar</>} · {s.model}
             </p>
           )}
         </>
       )}
     </div>
-  );
-}
-
-/** "___" becomes a marked blank: a fact Pista does not know, for the user to fill in. */
-function Blanks({ text }: { text: string }) {
-  const parts = text.split(/_{3,}/);
-  return (
-    <>
-      {parts.map((p, i) => (
-        <span key={i}>
-          {p}
-          {i < parts.length - 1 && <span className="blank" title="Pista no sabe este dato: complétalo tú" />}
-        </span>
-      ))}
-    </>
   );
 }
 
@@ -735,252 +758,6 @@ function KeyCard(props: {
         </button>
       )}
     </div>
-  );
-}
-
-type KeyName = 'groq' | 'anthropic';
-
-/** What the sphere opens: the real state of each connection, the shortcuts, privacy and the audio in use.
- *  Each key can be changed here, not only in the welcome (entry 67 of the bitácora). */
-function Settings({ state, editFirst, close }: { state: OverlayState; editFirst: KeyName | null; close: () => void }) {
-  const [editing, setEditing] = useState<KeyName | null>(editFirst);
-  const [changed, setChanged] = useState<KeyName | null>(null);
-  useEffect(() => setEditing(editFirst), [editFirst]);
-  const groq = state.needsKey
-    ? { ok: false, text: 'Falta la clave' }
-    : state.groqLimit
-      ? { ok: false, text: 'Sin cupo' }
-      : state.problem
-        ? { ok: false, text: 'Con problemas' }
-        : { ok: true, text: 'Conectado' };
-  const claude =
-    state.brain === 'ready'
-      ? state.brainProblem
-        ? { ok: false, text: 'Con problemas' }
-        : { ok: true, text: 'Conectado' }
-      : { ok: false, text: 'Falta la clave' };
-  const done = (k: KeyName) => (setEditing(null), setChanged(k));
-  const change = (k: KeyName, has: boolean) =>
-    editing !== k && (
-      <button className="textlink keylink" onClick={() => (setEditing(k), setChanged(null))}>
-        {changed === k ? 'Clave cambiada. Cambiar otra vez' : has ? 'Cambiar clave' : 'Poner clave'}
-      </button>
-    );
-  return (
-    <div className="settings">
-      <div className="group">
-        <h5>Pasar la voz a texto</h5>
-        <div className="row">
-          <span className="ico" style={{ background: '#f55036' }}>
-            G
-          </span>
-          <div>
-            <div className="t1">Groq</div>
-            <div className="t2">whisper-large-v3-turbo · gratis</div>
-          </div>
-          <State {...groq} />
-        </div>
-        {change('groq', !state.needsKey)}
-        {editing === 'groq' && (
-          <KeyEditor
-            placeholder="gsk_…"
-            problem={state.groqLimit ? 'Con una clave de otra cuenta de Groq vuelves a tener cupo gratis.' : null}
-            get={<Link onClick={() => api.openKeys()}>Sacar una clave en console.groq.com</Link>}
-            save={(k) => api.setKey(k)}
-            done={() => done('groq')}
-            cancel={() => setEditing(null)}
-          />
-        )}
-      </div>
-      <div className="group">
-        <h5>Pensar la respuesta</h5>
-        <div className="row">
-          <span className="ico" style={{ background: '#c96442' }}>
-            A
-          </span>
-          <div>
-            <div className="t1">Claude Haiku 5.5</div>
-            <div className="t2">Anthropic</div>
-          </div>
-          <State {...claude} />
-        </div>
-        {change('anthropic', state.brain === 'ready')}
-        {editing === 'anthropic' && (
-          <KeyEditor
-            placeholder="sk-ant-…"
-            problem={state.brainProblem}
-            get={<Link onClick={() => api.openBrainKeys()}>Sacar una clave en console.anthropic.com</Link>}
-            save={(k) => api.setBrainKey(k)}
-            done={() => done('anthropic')}
-            cancel={() => setEditing(null)}
-          />
-        )}
-        {[
-          ['O', '#10a37f', 'OpenAI', 'GPT-6 Luna, con tu propia clave'],
-          ['OR', '#4b5563', 'OpenRouter', 'Muchos modelos con una sola clave'],
-          ['M', '#fa520f', 'Mistral', 'Con plan gratis'],
-        ].map(([ico, bg, name, desc]) => (
-          <div className="row soon" key={name}>
-            <span className="ico" style={{ background: bg }}>
-              {ico}
-            </span>
-            <div>
-              <div className="t1">{name}</div>
-              <div className="t2">{desc}</div>
-            </div>
-            <span className="pill">Pronto</span>
-          </div>
-        ))}
-      </div>
-      <div className="group">
-        <h5>Atajos</h5>
-        <div className="kbd-row">
-          Mostrar u ocultar la ventanita
-          <span>
-            <kbd>Ctrl</kbd>
-            <kbd>Alt</kbd>
-            <kbd>H</kbd>
-          </span>
-        </div>
-        <div className="kbd-row">
-          Sugerir qué decir
-          <span>
-            <kbd>Ctrl</kbd>
-            <kbd>Alt</kbd>
-            <kbd>Enter</kbd>
-          </span>
-        </div>
-        <div className="kbd-row">
-          Empezar la reunión, pausar o seguir
-          <span>
-            <kbd>Ctrl</kbd>
-            <kbd>Alt</kbd>
-            <kbd>M</kbd>
-          </span>
-        </div>
-      </div>
-      <div className="group">
-        <h5>Privacidad</h5>
-        <div className="kbd-row">
-          No aparece al compartir pantalla ni en grabaciones
-          <State ok text="Siempre" />
-        </div>
-        <div className="kbd-row">
-          A Claude solo va texto cuando pulsas Sugerir
-          <State ok text="Siempre" />
-        </div>
-        <div className="kbd-row">
-          Anotador IA: manda la reunión a Claude cada 90 s
-          <State ok={!state.annotator} text={state.annotator ? 'Prendido' : 'Apagado'} />
-        </div>
-        <div className="kbd-row">
-          Sin reunión o en pausa no se escucha ni se transcribe
-          <State ok text="Siempre" />
-        </div>
-        <div className="kbd-row">
-          Las reuniones se guardan solo en este computador
-          <State ok text="Siempre" />
-        </div>
-      </div>
-      <div className="group">
-        <h5>Audio</h5>
-        <p className="device">{state.engine ?? 'Preparando el audio…'}</p>
-      </div>
-      <div className="settings-foot">
-        <button className="btn outline sm" onClick={() => api.showWelcome()}>
-          Ver otra vez la bienvenida
-        </button>
-        <button className="btn light sm" onClick={close}>
-          Listo
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** Changing a key inside the settings: it is checked before it replaces the saved one. */
-function KeyEditor(props: {
-  placeholder: string;
-  problem: string | null;
-  get: ReactNode;
-  save: (key: string) => Promise<KeyResult>;
-  done: () => void;
-  cancel: () => void;
-}) {
-  const [value, setValue] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const save = async () => {
-    setBusy(true);
-    setMsg(null);
-    const r = await props.save(value);
-    setBusy(false);
-    if (r.ok) props.done();
-    else setMsg(r.message ?? 'No funcionó.');
-  };
-  return (
-    <div className="key-edit">
-      {props.problem && <p className="fine">{props.problem}</p>}
-      <form
-        className="keyrow"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <input
-          type="password"
-          placeholder={props.placeholder}
-          aria-label="Clave nueva"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), props.cancel())}
-          autoFocus
-          spellCheck={false}
-        />
-        <button className="btn orange" disabled={busy || !value.trim()}>
-          {busy ? 'Comprobando…' : 'Guardar'}
-        </button>
-      </form>
-      {msg ? (
-        <p className="fine err">{msg}</p>
-      ) : (
-        <p className="fine">La comprobamos antes de reemplazar la que tienes. Queda cifrada en este computador.</p>
-      )}
-      <div className="key-edit-foot">
-        <span className="fine">{props.get}</span>
-        <button className="textlink" onClick={props.cancel}>
-          Cancelar
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function State({ ok, text }: { ok: boolean; text: string }) {
-  return (
-    <span className={'state' + (ok ? '' : ' bad')}>
-      <i />
-      {text}
-    </span>
-  );
-}
-
-function Link({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <a href="#" onClick={(e) => (e.preventDefault(), onClick())}>
-      {children}
-    </a>
-  );
-}
-
-function Dots() {
-  return (
-    <span className="dots" aria-label="Hablando">
-      <span />
-      <span />
-      <span />
-    </span>
   );
 }
 

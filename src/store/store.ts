@@ -4,6 +4,7 @@
 //
 // No Electron here, so vitest can test it on plain Node.
 import { DatabaseSync } from 'node:sqlite';
+import { MONTHS } from '../shared/format';
 import type { Speaker } from '../shared/ipc';
 
 /** How Pista thinks during the meeting. Only one for now and never shown (entry 87). */
@@ -134,8 +135,6 @@ const SCHEMA_VERSION = 1;
 
 type Row = Record<string, unknown>;
 
-const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
-
 /** The default title (entry 89): «Reunión del 14 dic, 11:02», in the computer's time zone. */
 export function defaultTitle(at: number): string {
   const d = new Date(at);
@@ -231,6 +230,20 @@ export class Store {
   /** Deletes the meeting with everything in it: lines, suggestions, notes and documents. */
   deleteMeeting(id: number): void {
     this.db.prepare('DELETE FROM meetings WHERE id = ?').run(id);
+  }
+
+  /** All meetings with their counts, newest first, in one query (the list of the Central, Phase 8). */
+  meetingsWithCounts(): (Meeting & MeetingCounts)[] {
+    const rows = this.db
+      .prepare(
+        `SELECT m.*,
+           (SELECT count(*) FROM lines l WHERE l.meeting_id = m.id) AS n_lines,
+           (SELECT count(*) FROM suggestions s WHERE s.meeting_id = m.id) AS n_suggestions,
+           (SELECT count(*) FROM notes n WHERE n.meeting_id = m.id AND trim(n.body) <> '') AS n_notes
+         FROM meetings m ORDER BY m.started_at DESC, m.id DESC`,
+      )
+      .all() as Row[];
+    return rows.map((r) => ({ ...toMeeting(r), lines: Number(r.n_lines), suggestions: Number(r.n_suggestions), notes: Number(r.n_notes) }));
   }
 
   counts(id: number): MeetingCounts {

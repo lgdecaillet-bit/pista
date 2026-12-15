@@ -75,11 +75,20 @@ kbd {
   50% { opacity: 1; }
 }
 
+/* The window: the column on the right and, while they are open, the settings on its left (Phase 8). */
+.frame {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px 10px;
+}
 .stack {
+  width: 440px;
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 6px 8px 10px;
 }
 .glass {
   background: var(--glass);
@@ -600,20 +609,20 @@ kbd {
   -webkit-mask-image: linear-gradient(transparent, #000 16px);
 }
 .lines::-webkit-scrollbar,
-.settings::-webkit-scrollbar {
+.s-body::-webkit-scrollbar {
   width: 6px;
 }
 .lines::-webkit-scrollbar-thumb,
-.settings::-webkit-scrollbar-thumb {
+.s-body::-webkit-scrollbar-thumb {
   background: #3a322c;
   border-radius: 3px;
 }
 .lines::-webkit-scrollbar-track,
-.settings::-webkit-scrollbar-track {
+.s-body::-webkit-scrollbar-track {
   background: transparent;
 }
 .lines::-webkit-scrollbar-button,
-.settings::-webkit-scrollbar-button {
+.s-body::-webkit-scrollbar-button {
   display: none;
 }
 .ln {
@@ -964,12 +973,92 @@ kbd {
   outline-offset: 2px;
 }
 
-/* Settings */
+/* Settings (Phase 8): beside the column, with the menu of modules on the left, as in pista-v2.html. The height comes
+   from App.tsx (never taller than the screen); the window gives them the rest of its width, up to 600 px. */
 .settings {
-  max-height: 500px;
-  overflow-y: auto;
-  padding: 14px 14px 12px;
+  flex: 0 1 600px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 138px minmax(0, 1fr);
+  border-radius: 24px;
+  overflow: hidden;
   animation: rise 0.22s ease-out;
+}
+.s-nav {
+  border-right: 1px solid var(--line);
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+.s-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px 12px;
+  font: 700 15px var(--display);
+}
+.s-brand .sphere {
+  width: 14px;
+  height: 14px;
+}
+.s-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  color: var(--mute);
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 10px;
+  font: 700 12px var(--display);
+  transition: background 0.18s, color 0.18s;
+}
+.s-tab:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+.s-tab[aria-selected='true'] {
+  color: var(--ink);
+  background: var(--surface);
+}
+.s-tab .count {
+  margin-left: auto;
+  font: 11px var(--body);
+  opacity: 0.7;
+}
+.s-close {
+  border: 0;
+  background: none;
+  color: var(--mute);
+  text-align: left;
+  padding: 7px 8px;
+  font-size: 12px;
+  border-radius: 10px;
+}
+.s-close:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+.s-body {
+  padding: 14px 14px 16px;
+  overflow-y: auto;
+  min-height: 0;
+  user-select: text;
+}
+.s-body h3 {
+  margin: 0 0 2px;
+  font: 700 17px var(--display);
+}
+.s-body .lead {
+  margin: 0 0 12px;
+  color: var(--mute);
+  font-size: 12px;
+}
+.s-body .notice {
+  margin: 0 0 12px;
 }
 .group {
   margin-bottom: 14px;
@@ -1092,11 +1181,277 @@ kbd {
 .key-edit a {
   color: var(--orange-on-ink);
 }
-.settings-foot {
+.pill.live {
+  color: var(--orange-on-ink);
+  border-color: rgba(255, 122, 51, 0.45);
+}
+
+/* Central (Phase 8) */
+.search {
+  width: 100%;
+  height: 36px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  padding: 0 12px;
+  margin-bottom: 12px;
+  outline: none;
+  font: inherit;
+  color: inherit;
+}
+.search:focus {
+  border-color: var(--orange-on-ink);
+}
+.meet {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 14px;
+  margin-bottom: 6px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+  transition: background 0.18s;
+}
+.meet:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.meet .m-main {
+  min-width: 0;
+}
+.meet .t1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meet .chev {
+  font-size: 16px;
+}
+.m-date {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  font: 700 15px/1 var(--display);
+}
+.m-date small {
+  font: 10.5px/1.2 var(--body);
+  color: var(--mute);
+}
+.meet.is-live .m-date {
+  background: rgba(255, 122, 51, 0.14);
+  color: var(--orange-on-ink);
+}
+.hit {
+  font-size: 11.5px;
+  color: var(--soft);
+  margin-top: 3px;
+}
+.hit mark {
+  background: rgba(255, 122, 51, 0.28);
+  color: var(--text);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.empty-list {
+  color: var(--mute);
+  font-size: 12.5px;
+  padding: 6px 2px;
+  margin: 0;
+}
+.back {
+  border: 0;
+  background: none;
+  color: var(--mute);
+  padding: 0;
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+.back:hover {
+  color: var(--text);
+}
+.m-title {
+  display: block;
+  width: calc(100% + 10px);
+  font: 700 19px/1.25 var(--display);
+  margin: 0 0 3px -5px;
+  padding: 1px 5px;
+  outline: none;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+}
+.m-title:hover {
+  border-color: var(--line-2);
+}
+.m-title:focus {
+  border-color: var(--orange-on-ink);
+  background: rgba(0, 0, 0, 0.25);
+}
+.m-meta {
+  color: var(--mute);
+  font-size: 12px;
+  margin: 0 0 9px;
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+}
+.guests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.guests .lbl {
+  color: var(--dim);
+  font-size: 11.5px;
+  margin-right: 2px;
+}
+.guest {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 3px 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+}
+.guest button {
+  border: 0;
+  background: none;
+  color: var(--mute);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  padding: 0;
+  line-height: 1;
+}
+.guest button:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+.add-guest {
+  height: 26px;
+  width: 150px;
+  border-radius: 999px;
+  border: 1px dashed var(--line-2);
+  background: none;
+  padding: 0 10px;
+  font-size: 12px;
+  outline: none;
+  color: inherit;
+}
+.add-guest:focus {
+  border-style: solid;
+  border-color: var(--orange-on-ink);
+}
+.d-tabs {
+  margin: 0 0 12px;
+}
+.box {
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 12.5px;
+}
+.box b {
+  color: var(--text);
+}
+.d-lines .ln {
+  animation: none;
+}
+.d-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.btn.danger {
+  background: #c5372c;
+  color: #fff;
+}
+.btn.danger-text {
+  color: var(--warn-on-ink);
+}
+.del-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(166, 43, 32, 0.14);
+  border: 1px solid rgba(255, 176, 138, 0.35);
+  color: var(--warn-on-ink);
+  font-size: 12.5px;
+  display: flex;
   gap: 8px;
-  padding-top: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  animation: rise 0.2s ease-out;
+}
+.del-confirm span {
+  flex: 1;
+  min-width: 180px;
+}
+.sub-h {
+  display: flex;
+  align-items: center;
+  font: 700 10.5px var(--display);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--mute);
+  margin: 0 0 6px;
+}
+.d-notes .sub-h {
+  margin-bottom: 10px;
+}
+.sub-h .ai-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--grad);
+  margin-right: 6px;
+}
+.mine-notes {
+  white-space: pre-wrap;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0 0 14px;
+}
+.t2.none {
+  margin: 0 0 14px;
+}
+.sug-item {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+.sug-item .q {
+  color: var(--mute);
+  font-size: 12px;
+  margin: 0 0 4px;
+}
+.sug-item .a {
+  font: 700 13.5px/1.35 var(--display);
+  margin: 0;
+  color: var(--paper);
+}
+.sug-item .supports {
+  margin-top: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {

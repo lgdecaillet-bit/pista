@@ -97,10 +97,17 @@ el texto, directo a Claude.
     Cuando anota algo nuevo, la pestaña muestra un punto.
 - Con la reunión en curso, ▶ y <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> pausan o siguen. La pausa no termina la
   reunión. En pausa no se escucha ni se transcribe; si pulsas Sugerir, usa lo que ya se oyó.
-- Para mover la ventanita, arrastra su barra. La esfera abre los ajustes, donde también cambias tus claves.
+- Para mover la ventanita, arrastra su barra. La esfera abre los ajustes al lado, con dos partes:
+  - **Central**: tus reuniones guardadas. Buscas en títulos, invitados y transcripciones, y abres una para ver su
+    transcripción, tus notas, las de Pista y las sugerencias. Ahí le cambias el título, le agregas invitados, la
+    exportas a un archivo `.md` en tu carpeta Descargas o la borras. La reunión en curso sale arriba.
+  - **Conexiones**: tus claves de Groq y de Claude, los atajos y la privacidad.
+
+  <kbd>Esc</kbd> o **Cerrar** los cierra. Como la ventanita, no salen cuando compartes pantalla. Al terminar una reunión,
+  **Abrir en la Central** la muestra ahí.
 - Pista queda abierta en segundo plano, con su ícono junto al reloj (si no lo ves, está bajo la flecha <kbd>^</kbd>). Un
-  clic muestra u oculta la ventanita. Con clic derecho empiezas, pausas o terminas la reunión, eliges si abre al iniciar
-  Windows o la cierras. Cuando abre con Windows, empieza oculta y sin reunión.
+  clic muestra u oculta la ventanita. Con clic derecho empiezas, pausas o terminas la reunión, abres la Central, eliges si
+  abre al iniciar Windows o la cierras. Cuando abre con Windows, empieza oculta y sin reunión.
 
 ## Desinstalar
 
@@ -120,7 +127,7 @@ npm install
 npm start
 ```
 
-- `npm test`: pruebas del corte de frases, filtros, eco, cola de transcripción y cerebro.
+- `npm test`: pruebas del corte de frases, filtros, eco, cola de transcripción, cerebro, notas y la Central.
 - `npm run typecheck`
 - `npm run dist`: arma `dist/Pista-Windows.zip`.
 - `npm run fixtures`: arma `test/fixtures/yo.wav` y `ellos.wav` (una conversación con eco simulado) a partir de
@@ -137,7 +144,8 @@ descarga apunta siempre a la última.
 
 Pista no tiene servidor propio. El audio va a Groq y el texto a Claude, con tus claves, y sin reunión o en pausa no se
 envía nada. A Claude va texto solo cuando pulsas Sugerir y, si prendiste el anotador IA, cada cierto tiempo durante la
-reunión. Las reuniones y sus notas se guardan solo en tu computador, en `%APPDATA%\pista\pista.db`.
+reunión. Las reuniones y sus notas se guardan solo en tu computador, en `%APPDATA%\pista\pista.db`, y cada una se borra
+desde la Central.
 Todo el detalle está en la [política de privacidad](PRIVACIDAD.md).
 
 ## Licencia

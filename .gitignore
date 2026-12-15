@@ -14,6 +14,7 @@ test/fixtures/*.wav
 test/fixtures/resultado.json
 test/fixtures/*.db
 test/fixtures/*.db-*
+test/fixtures/descargas/
 test/sim/resultados/
 # Documentos internos, en un repo privado aparte
 interno/

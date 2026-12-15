@@ -8,7 +8,7 @@
 // meeting, never the next one (like keepLate in main).
 //
 // No Electron here: lines come in through add(), notes go out through the events.
-import { NOTE_SECTIONS, emptyNotes, formatNotes, mergeNotes, type Notes } from '../shared/notes';
+import { NOTE_HINTS, NOTE_SECTIONS, emptyNotes, formatNotes, mergeNotes, type Notes } from '../shared/notes';
 import type { Speaker } from '../shared/ipc';
 import { BrainError, NO_USAGE, addUsage, costUsd, type Brain, type Usage } from './provider';
 
@@ -86,12 +86,7 @@ const NAME: Record<Speaker, string> = { yo: 'Yo', ellos: 'Ellos' };
 const RULES = `Eres el anotador de Pista. Durante una reunión en vivo llevas las notas de «Yo», la persona a la que ayudas, que está haciendo una consultoría: entiende un problema de «Ellos» para proponer cómo resolverlo. Recibes las notas que llevas hasta ahora y las frases nuevas de la transcripción. Devuelves las notas completas, actualizadas.
 
 Formato, siempre igual: estos seis títulos, en este orden, cada uno en su propia línea y empezando con «## »:
-## Situación: quiénes son, qué hacen y el contexto del problema.
-## Dolores: lo que les duele, les cuesta o les preocupa.
-## Datos: cifras, fechas, plazos, nombres, cargos y herramientas que se dijeron.
-## Hipótesis: posibles causas o soluciones que se deducen de lo dicho.
-## Por confirmar: lo que falta saber, quedó en el aire o se contradice.
-## Próximos pasos: acuerdos y compromisos; quién hace qué y para cuándo.
+${NOTE_SECTIONS.map((s) => `## ${s}: ${NOTE_HINTS[s]}`).join('\n')}
 (Lo que va después de los dos puntos explica la sección: no lo escribas. Escribe solo «## » y el nombre.)
 
 Reglas:

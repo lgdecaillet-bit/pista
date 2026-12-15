@@ -16,6 +16,8 @@ export interface TrayHooks {
   /** Starts the meeting, or pauses and resumes it. */
   playPause: () => void;
   end: () => void;
+  /** Shows the overlay with the settings open on the Central (Phase 8). */
+  openCentral: () => void;
 }
 
 let tray: Tray | null = null;
@@ -46,6 +48,7 @@ export function refreshTray(): void {
       registerAccelerator: false,
       click: hooks.toggle,
     },
+    { label: 'Abrir la Central', click: hooks.openCentral },
     { type: 'separator' },
   ];
   if (meeting === 'none') items.push({ label: 'Empezar reunión', ...shortcut, click: hooks.playPause });

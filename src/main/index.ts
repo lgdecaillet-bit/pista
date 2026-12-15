@@ -12,7 +12,9 @@
 //   --mis-notas="texto"    with --test-audio: «Mis notas» written before ▶; they move into the meeting when it starts
 //   --probar-foco=20       with --test-audio: at that second, writes in «Mis notas» with the overlay focused and sends a
 //                          real Ctrl+Alt+Enter from Windows, to check the global shortcuts while the notebook has focus
-//   --capturable          development only: lets screenshots see the overlay (for documentation)
+//   --probar-central=30    with --test-audio: at that second, opens the settings on the Central (Phase 8), checks that
+//                          the window widened inside the screen and stays out of a screen capture, and closes them
+//   --capturable         development only: lets screenshots see the overlay (for documentation)
 //   --bienvenida           opens the welcome again, even if it was already done
 //   --al-iniciar           Windows opened it at sign-in: starts hidden, with no meeting (tray.ts)
 // Pista opens with no meeting and hears nothing until ▶ (entry 81). Each meeting is saved in %APPDATA%\pista\pista.db.
@@ -35,18 +37,22 @@ import { cleanTranscript } from '../stt/filters';
 import { checkGroqKey, GROQ_WARM_URL, GroqError, transcribeGroq } from '../stt/groq';
 import { words } from '../stt/text';
 import { Transcriber } from '../stt/transcriber';
+import { deleteMeeting, exportMeeting, listMeetings, meetingDetail, searchMeetings, updateMeeting } from '../store/central';
 import { carryDraft, NotesDraft, PrefsFile } from '../store/local';
 import { Store } from '../store/store';
 import { countNotes, NOTE_SECTIONS, parseNotes } from '../shared/notes';
 import type {
+  CentralResult,
   EngineCommand,
   EngineConfig,
   EngineEvent,
   KeyResult,
   Line,
   MeetingNow,
+  MeetingPatch,
   OverlayEvent,
   OverlayState,
+  SettingsModule,
   Speaker,
   Suggestion,
   WelcomePage,
@@ -74,6 +80,7 @@ const endAt = testSecond('terminar-en');
 const quitAt = testSecond('salir-en');
 const annotateEvery = testSecond('anotar-cada');
 const focusAt = testSecond('probar-foco');
+const centralAt = testSecond('probar-central');
 const capturable = process.argv.includes('--capturable') && !app.isPackaged;
 /** Opened by Windows at sign-in: nothing shows and nothing is heard until the user asks (entry 70). */
 let startHidden = process.argv.includes(STARTUP_ARG);
@@ -137,6 +144,7 @@ const state: OverlayState = {
   askKey: false,
   annotator: prefs.get().annotator,
   notesProblem: null,
+  module: prefs.get().module,
 };
 
 const toOverlay = (e: OverlayEvent) => overlay?.webContents.send('overlay:event', e);
@@ -194,6 +202,20 @@ function save<T>(what: string, fn: (s: Store) => T): T | null {
   }
 }
 
+// ---- The Central (Phase 8): the overlay reads the base again when something saved changes. ----
+let centralTimer: ReturnType<typeof setTimeout> | null = null;
+/** Something saved changed: the Central, if open, reads again (at most every 400 ms, not on every line). */
+function notifyCentral() {
+  if (centralTimer) return;
+  centralTimer = setTimeout(() => {
+    centralTimer = null;
+    toOverlay({ type: 'central-changed' });
+  }, 400);
+}
+/** Meetings deleted from the Central in this session: a late line or a late pass of the note-taker is dropped, not
+ *  saved into a meeting that is no longer there (the base would refuse it and the overlay would warn for nothing). */
+const deleted = new Set<number>();
+
 // ---- Notes (Phase 7, entry 82): «Mis notas» and «Notas de Pista». ----
 
 /** «Mis notas» as the notebook shows them now: the draft before ▶, or the notes of the meeting in progress. «Sugerir»
@@ -218,6 +240,7 @@ function saveMyNotes() {
   const m = state.meeting;
   if (m) {
     if (m.id > 0) save('tus notas', (s) => s.setNote(m.id, 'mias', myNotes, Date.now()));
+    notifyCentral();
     return;
   }
   try {
@@ -236,7 +259,9 @@ const notetaker = new Notetaker(
   null,
   {
     onNotes: (meetingId, notes, text) => {
+      if (deleted.has(meetingId)) return log(`(notas tardías de la reunión ${meetingId}, que se borró: descartadas)`);
       if (meetingId > 0) save('las notas de Pista', (s) => s.setNote(meetingId, 'ia', text, Date.now()));
+      notifyCentral();
       if (state.meeting?.id === meetingId) {
         aiNotes = text;
         toOverlay({ type: 'ai-notes', text, fresh: true });
@@ -359,6 +384,7 @@ function startMeeting() {
   command('restart');
   log(`reunión ${meeting.id} empezada: ${meeting.title}`);
   syncListening();
+  notifyCentral();
 }
 
 /** «Terminar» (confirmed in the panel), the tray, or quitting Pista. The phrase in progress is transcribed and saved
@@ -410,6 +436,7 @@ async function closeMeeting(): Promise<void> {
     `reunión ${m.id} terminada: ${counts.lines} frases, ${counts.suggestions} sugerencias y ${counts.notes} notas, ${Math.round((endedAt - m.startedAt) / 1000)} s`,
   );
   syncListening();
+  notifyCentral();
 }
 
 /** ▶ in the bar, Ctrl+Alt+M and the tray: starts the meeting, or pauses and resumes it. */
@@ -461,6 +488,7 @@ function useBrainKey(k: string | null) {
           st.addSuggestion(m.id, { at: s.at, question: s.question ?? '', text: s.text, model: s.model, costUsd: Math.max(0, spent - spentSaved) }),
         );
         spentSaved = spent;
+        notifyCentral();
       },
       onList: (list) => toOverlay({ type: 'suggestions', list }),
       onProblem: (e: BrainError) => {
@@ -575,6 +603,7 @@ const transcriber = new Transcriber(null, {
     lines.push(line);
     const row = save('la frase', (st) => st.addLine(m.id, line));
     if (row !== null) rowOf.set(line.id, row);
+    notifyCentral();
     notetaker.add({ id: line.id, speaker: line.speaker, text: line.text });
     if (verdict.bet) verdict.bet.lineId = line.id;
     const how = verdict.bet ? 'apuesta, ' : '';
@@ -602,8 +631,10 @@ function removeLines(ids: number[]) {
  *  shown, but it is saved in its own meeting, as the overlay promises («se transcriben al volver»). */
 function keepLate(heardIn: number | undefined, job: { speaker: Speaker; start: number; end: number }, text: string, show: boolean) {
   const clean = cleanTranscript(text);
-  if (heardIn === undefined || heardIn < 0 || !show || !clean) return log(`(llegó tarde, descartada) ${job.speaker} ${job.start.toFixed(1)}s «${text.trim()}»`);
+  if (heardIn === undefined || heardIn < 0 || !show || !clean || deleted.has(heardIn))
+    return log(`(llegó tarde, descartada) ${job.speaker} ${job.start.toFixed(1)}s «${text.trim()}»`);
   save('la frase tardía', (st) => st.addLine(heardIn, { speaker: job.speaker, start: job.start, end: job.end, text: clean }));
+  notifyCentral();
   if (state.saved?.id === heardIn) {
     state.saved = { ...state.saved, lines: state.saved.lines + 1 };
     pushState();
@@ -620,6 +651,7 @@ function forget(ids: number[]) {
     return row === undefined ? [] : [row];
   });
   save('el borrado de frases', (st) => st.removeLines(rows));
+  if (rows.length) notifyCentral();
 }
 
 /** On noise Whisper sometimes just returns the context it was given: more words than fit in the audio.
@@ -682,6 +714,7 @@ function onEngine(e: EngineEvent) {
             app.quit();
           }, quitAt * 1000 + 200);
         if (focusAt) setTimeout(() => void probeFocus(), focusAt * 1000 + 200);
+        if (centralAt) setTimeout(() => void probeCentral(), centralAt * 1000 + 200);
       }
       break;
     case 'flushed':
@@ -793,8 +826,92 @@ async function probeFocus() {
   log('probar foco:', JSON.stringify(focusProbe));
 }
 
+/** What the Central probe found, for the summary. */
+let centralProbe: Record<string, unknown> | null = null;
+
+/** Test mode (Phase 8): opens the settings on the Central with the meeting in progress, checks that the window widened
+ *  inside the screen with the column in place, compares a real capture of the screen with the overlay shown and hidden
+ *  (if it stays out of captures, both are the same), and closes the settings: the window must go back to its width. */
+async function probeCentral() {
+  if (!overlay) return;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const js = <T>(code: string) => overlay!.webContents.executeJavaScript(code) as Promise<T>;
+  log('probar central: abro los ajustes en la Central');
+  if (!overlay.isVisible()) await fadeIn(overlay);
+  const before = overlay.getBounds();
+  toOverlay({ type: 'open-settings', module: 'central' });
+  await wait(1500);
+  const open = overlay.getBounds();
+  const display = screen.getDisplayMatching(open);
+  const wa = display.workArea;
+  const page = await js<{ meets: number; live: boolean; title: string | null; width: number }>(
+    `({ meets: document.querySelectorAll('.meet').length, live: !!document.querySelector('.meet.is-live'),
+        title: document.querySelector('.s-body h3')?.textContent ?? null, width: innerWidth })`,
+  );
+  // The same piece of the screen, captured as a call app would, with the overlay shown and then hidden.
+  const grab = async () => {
+    const scale = display.scaleFactor;
+    const size = { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) };
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+    const src = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
+    const rect = {
+      x: Math.round((open.x - display.bounds.x) * scale),
+      y: Math.round((open.y - display.bounds.y) * scale),
+      width: Math.round(open.width * scale),
+      height: Math.round(open.height * scale),
+    };
+    return src.thumbnail.resize(size).crop(rect).toBitmap();
+  };
+  const shown = await grab();
+  overlay.hide();
+  await wait(500);
+  const hidden = await grab();
+  overlay.showInactive();
+  await wait(300);
+  // Positive control: for an instant the protection goes off, so a capture must see the Central. Without it a
+  // black capture would also give 0 and pass for «invisible».
+  const wasProtected = overlay.isContentProtected?.() ?? false;
+  overlay.setContentProtection(false);
+  await wait(400);
+  const bare = await grab();
+  if (wasProtected) overlay.setContentProtection(true);
+  const meanDiff = (a: Buffer, b: Buffer) => {
+    const n = Math.min(a.length, b.length);
+    let d = 0;
+    for (let i = 0; i < n; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+    return n ? +(d / ((n / 4) * 3)).toFixed(2) : null;
+  };
+  const withProtection = meanDiff(shown, hidden);
+  const withoutProtection = meanDiff(bare, hidden);
+  toOverlay({ type: 'close-settings' });
+  await wait(1200);
+  const after = overlay.getBounds();
+  centralProbe = {
+    antes: before,
+    abierta: open,
+    despues: after,
+    seEnsancho: open.width > before.width,
+    dentroDeLaPantalla: open.x >= wa.x && open.x + open.width <= wa.x + wa.width && open.y >= wa.y && open.y + open.height <= wa.y + wa.height,
+    columnaEnSuSitio: open.x + open.width === before.x + before.width || open.x === wa.x,
+    volvioASuAncho: after.width === before.width && after.x === before.x,
+    central: page,
+    // 0 to 255 per channel: near 0 means the capture saw the same with the overlay shown and hidden.
+    diferenciaEnCaptura: withProtection,
+    // The control: with the protection off for an instant the capture does see it.
+    diferenciaSinProteccion: withoutProtection,
+    invisibleEnCapturas:
+      withProtection !== null && withoutProtection !== null && withProtection < 3 && withoutProtection >= 3 && !capturable,
+    protegida: overlay.isContentProtected?.() ?? null,
+  };
+  log('probar central:', JSON.stringify(centralProbe));
+}
+
+/** With Groq at its free limit the queue retries forever: the test stops waiting after this and says so (entry 100). */
+const TEST_IDLE_WAIT_MS = 45_000;
+
 async function finishTest() {
-  await transcriber.idle();
+  const idle = await Promise.race([transcriber.idle().then(() => true), new Promise<false>((r) => setTimeout(() => r(false), TEST_IDLE_WAIT_MS))]);
+  if (!idle) log(`la transcripción no terminó en ${TEST_IDLE_WAIT_MS / 1000} s (¿Groq sin cupo?): cierro la prueba con lo que hay`);
   const deadline = Date.now() + 15_000;
   while ((asker?.busy || presses.length < suggestAt.length) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
   // A copy: ending the meeting below puts the spending back at zero.
@@ -825,6 +942,26 @@ async function finishTest() {
         }
       : null;
   const aiKept = kept?.ai ? parseNotes(kept.ai).notes : null;
+  // The Central with the meeting just saved (Phase 8): it is in the list, it opens whole, and it exports to .md.
+  const exported = saved && store && saved.id > 0 ? exportMeeting(store, saved.id, path.join(testDir!, 'descargas')) : null;
+  const md = exported?.ok ? fs.readFileSync(exported.file, 'utf8') : '';
+  const listed = saved && store && saved.id > 0 ? listMeetings(store, null).find((m) => m.id === saved.id) : undefined;
+  const opened = saved && store && saved.id > 0 ? meetingDetail(store, saved.id, null) : null;
+  const centralSummary = saved && store && saved.id > 0
+    ? {
+        enLaLista: !!listed && listed.lines === kept?.lines.length && listed.endedAt !== null,
+        detalleCompleto: !!opened && opened.transcript.length === kept?.lines.length && opened.suggestions.length === kept?.suggestions.length,
+        exportada: exported?.ok ? exported.file : exported?.message,
+        md: exported?.ok
+          ? {
+              caracteres: md.length,
+              secciones: ['## Mis notas', '## Notas de Pista', '## Sugerencias', '## Transcripción'].filter((h) => md.includes(h)),
+              frases: (md.match(/^\*\*\d+:\d\d · (Yo|Ellos):\*\*/gm) ?? []).length,
+            }
+          : null,
+        prueba: centralProbe,
+      }
+    : null;
   warmer.stop();
   earWarmer.stop();
   const summary = {
@@ -868,6 +1005,9 @@ async function finishTest() {
         : null,
     },
     foco: focusProbe,
+    central: centralSummary,
+    // false: the test closed with transcriptions still waiting (Groq at its limit, or no network).
+    transcripcionAlDia: idle,
   };
   const out = path.join(testDir!, 'resultado.json');
   fs.writeFileSync(out, JSON.stringify(summary, null, 2));
@@ -881,6 +1021,11 @@ async function finishTest() {
   log(
     `anotador ${a.prendido ? 'prendido' : 'apagado'}: ${a.llamadas} llamadas, ${a.pasadas.length} pasadas, ${a.costoUsd} USD; nota «ia» en la base: ${a.notaIa ? `${a.notaIa.puntos} puntos` : 'no'}; «Mis notas»: ${summary.reunion?.misNotas ? 'sí' : 'no'}`,
   );
+  const c = summary.central;
+  if (c)
+    log(
+      `central: en la lista ${c.enLaLista ? 'sí' : 'NO'}, detalle ${c.detalleCompleto ? 'completo' : 'INCOMPLETO'}, .md ${c.md ? `con ${c.md.frases} frases y ${c.md.secciones.length} secciones` : `no: ${c.exportada}`}`,
+    );
   log(`resumen en ${out}`);
   app.quit();
 }
@@ -1026,10 +1171,107 @@ function wireIpc() {
     if (urls[page]) void shell.openExternal(urls[page]);
   });
   ipcMain.on('welcome:done', () => welcome?.close());
-  ipcMain.on('overlay:resize', (_e, h: number) => {
-    if (!overlay) return;
-    const [w] = overlay.getSize();
-    overlay.setSize(w, Math.max(60, Math.min(640, Math.ceil(h))));
+  ipcMain.on('overlay:resize', (_e, size: { width: number; height: number }) => {
+    const w = Number(size?.width),
+      h = Number(size?.height);
+    if (Number.isFinite(w) && Number.isFinite(h)) fitOverlay(w, h);
+  });
+  ipcMain.on('overlay:set-module', (_e, m: SettingsModule) => {
+    if (m !== 'central' && m !== 'conexiones') return;
+    state.module = m;
+    try {
+      prefs.set({ module: m });
+    } catch (err) {
+      log('no pude guardar el módulo de los ajustes:', (err as Error).message);
+    }
+    pushState();
+  });
+  wireCentral();
+}
+
+/** How far the settings pushed the window to the right when they widened it against the edge of the screen (or to
+ *  the left, against the other edge), to put the column back where it was when they close. */
+let pushedRight = 0;
+
+/** The window takes the size its content asks for, inside the screen it is on. The column stays in place: the settings
+ *  open and close on its left side (Phase 8). */
+function fitOverlay(width: number, height: number) {
+  if (!overlay) return;
+  const b = overlay.getBounds();
+  const wa = screen.getDisplayMatching(b).workArea;
+  const w = Math.max(200, Math.min(Math.ceil(width), wa.width));
+  const h = Math.max(60, Math.min(Math.ceil(height), wa.height));
+  if (w === b.width) {
+    if (h !== b.height) overlay.setSize(w, h);
+    return;
+  }
+  const growing = w > b.width;
+  // Same right edge as now; shrinking also undoes the push of the last widening.
+  let x = b.x + b.width - w;
+  if (!growing) x -= pushedRight;
+  const fitted = Math.min(Math.max(x, wa.x), wa.x + wa.width - w);
+  pushedRight = growing ? fitted - x : 0;
+  // Opening, the settings also come down below the screen's edge if the window was low: it moves up to fit.
+  const y = growing ? Math.max(wa.y, Math.min(b.y, wa.y + wa.height - h)) : b.y;
+  overlay.setBounds({ x: fitted, y, width: w, height: h });
+}
+
+/** The handlers of the Central (Phase 8): the logic is in src/store/central.ts; here, only what main knows. */
+function wireCentral() {
+  const liveId = () => state.meeting?.id ?? null;
+  const FAIL: CentralResult = { ok: false, message: 'No pude leer la base de reuniones.' };
+  /** A read or a change in the base that fails is logged and answered with `fallback`: the overlay keeps working. */
+  const run = <T>(what: string, fn: (s: Store) => T, fallback: T): T => {
+    if (!store) return fallback;
+    try {
+      return fn(store);
+    } catch (err) {
+      log(`central: no pude ${what}:`, (err as Error).message);
+      return fallback;
+    }
+  };
+  const idOf = (v: unknown) => (Number.isInteger(v) ? (v as number) : -1);
+  ipcMain.handle('central:list', () => run('listar las reuniones', (s) => listMeetings(s, liveId()), []));
+  ipcMain.handle('central:search', (_e, text: unknown) =>
+    run('buscar', (s) => searchMeetings(s, String(text ?? '').slice(0, 200), liveId()), []),
+  );
+  ipcMain.handle('central:get', (_e, id: unknown) => run('leer la reunión', (s) => meetingDetail(s, idOf(id), liveId()), null));
+  ipcMain.handle('central:update', (_e, id: unknown, patch: MeetingPatch | undefined) => {
+    const n = idOf(id);
+    const clean: MeetingPatch = {
+      title: typeof patch?.title === 'string' ? patch.title : undefined,
+      guests: Array.isArray(patch?.guests) ? patch.guests.map(String) : undefined,
+    };
+    const r = run('cambiar la reunión', (s) => updateMeeting(s, n, clean), FAIL);
+    if (!r.ok) return r;
+    // The bar and the card «Reunión guardada» show the new title too.
+    const title = store?.meeting(n)?.title;
+    if (title && state.meeting?.id === n) state.meeting = { ...state.meeting, title };
+    if (title && state.saved?.id === n) state.saved = { ...state.saved, title };
+    pushState();
+    notifyCentral();
+    return r;
+  });
+  ipcMain.handle('central:delete', (_e, id: unknown) => {
+    const n = idOf(id);
+    const r = run('borrar la reunión', (s) => deleteMeeting(s, n, liveId()), FAIL);
+    if (!r.ok) return r;
+    deleted.add(n);
+    log(`reunión ${n} borrada desde la Central`);
+    if (state.saved?.id === n) {
+      state.saved = null;
+      pushState();
+    }
+    notifyCentral();
+    return r;
+  });
+  // To Downloads with no dialog: a save dialog is a normal window, and it would show in a shared screen. The test mode
+  // writes next to its audio instead, never in the user's Downloads.
+  ipcMain.handle('central:export', (_e, id: unknown) => {
+    const dir = testDir ? path.join(testDir, 'descargas') : app.getPath('downloads');
+    const r = run('exportar la reunión', (s) => exportMeeting(s, idOf(id), dir), FAIL);
+    if (r.ok) log(`reunión ${idOf(id)} exportada a ${r.file}`);
+    return r;
   });
 }
 
@@ -1120,6 +1362,11 @@ app.whenReady().then(() => {
     meeting: () => (!state.meeting ? 'none' : state.paused ? 'paused' : 'live'),
     playPause,
     end: () => void endMeeting(),
+    openCentral: () => {
+      if (welcome) return welcome.focus();
+      if (overlay && !overlay.isVisible()) void fadeIn(overlay);
+      toOverlay({ type: 'open-settings', module: 'central' });
+    },
   });
 });
 

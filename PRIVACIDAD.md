@@ -24,8 +24,10 @@ Pista no tiene publicidad ni estadísticas de uso, y no manda informes de errore
 ## Qué se guarda en tu computador
 
 - Tus claves de Groq y de Claude, cifradas con Windows para tu cuenta de usuario, en la carpeta `%APPDATA%\pista`.
-- Una marca de que ya viste la bienvenida y si dejaste prendido el anotador, en la misma carpeta.
-- **Tus reuniones**, en el archivo `%APPDATA%\pista\pista.db`. Cada reunión guarda su título, la hora en que empezó y
+- Una marca de que ya viste la bienvenida, si dejaste prendido el anotador y qué parte de los ajustes abriste la última
+  vez, en la misma carpeta.
+- **Tus reuniones**, en el archivo `%APPDATA%\pista\pista.db`. Cada reunión guarda su título, los invitados que le
+  agregues en la Central, la hora en que empezó y
   terminó, la transcripción (el texto de cada frase, quién la dijo y en qué segundo), las sugerencias de Claude, con lo
   que costó cada una, y las notas: las tuyas («Mis notas») y las del anotador («Notas de Pista»), si estaba prendido.
   Ese archivo no se cifra aparte: lo protege tu cuenta de Windows, como el resto de tus documentos.
@@ -39,11 +41,18 @@ Mientras Pista está abierta, Windows puede mostrar que usa el micrófono, aunqu
 el micrófono y el sonido del computador para empezar al instante cuando pulsas ▶. Sin reunión ese audio no se transcribe,
 no se guarda y no se envía; solo la bienvenida mide su volumen, en tu computador, para probar el audio. Si no quieres que quede conectado, cierra Pista con **Salir de Pista**.
 
-### Cómo borrar una reunión
+### Ver, exportar y borrar tus reuniones
 
-Por ahora se borran todas juntas: cierra Pista con **Salir de Pista** y borra el archivo `%APPDATA%\pista\pista.db`
-(y, si están, `pista.db-wal` y `pista.db-shm`). Tus claves siguen ahí. En una próxima versión podrás ver y borrar cada
-reunión desde los ajustes de Pista.
+Tus reuniones están en la **Central**: la abre la esfera de la ventanita, o **Abrir la Central** en el ícono junto al
+reloj. Se muestra dentro de la misma ventanita, así que tampoco sale cuando compartes pantalla.
+
+- **Borrar reunión**: Pista pide confirmarlo y borra de tu computador su transcripción, sus notas y sus sugerencias. No
+  se puede deshacer. La reunión en curso no se borra: primero termínala con **Terminar**.
+- **Exportar .md**: escribe la reunión (título, fecha, invitados, tus notas, las de Pista, las sugerencias y la
+  transcripción) en un archivo de texto en tu carpeta **Descargas**. Pista no lo envía a ningún lado; desde ahí ese
+  archivo es tuyo, y no se borra si después borras la reunión.
+- Para borrar todas juntas: cierra Pista con **Salir de Pista** y borra el archivo `%APPDATA%\pista\pista.db` (y, si
+  están, `pista.db-wal` y `pista.db-shm`). Tus claves siguen ahí.
 
 ## Cómo apagarlo
 
@@ -87,9 +96,13 @@ Pista runs on your computer. Plogy operates no server for it and receives no aud
 - **Empty keep-alive requests**, with no meeting content, go to Groq and Anthropic during a meeting, while not paused.
 - No ads, no analytics, no crash reports. Audio is never saved.
 - Stored locally, in `%APPDATA%\pista`: your API keys, encrypted by Windows for your user account; a "welcome seen"
-  flag and the note-taker switch; your meetings in `pista.db` (title, start and end time, the transcript text, Claude's
+  flag, the note-taker switch and the last settings module you opened; your meetings in `pista.db` (title, the guests
+  you add, start and end time, the transcript text, Claude's
   suggestions with their cost, your notes and the note-taker's notes); and the notes you write before pressing ▶, in
   `borrador-notas.json`, until the meeting starts. Meetings never leave your computer.
 - Pista opens with no meeting and hears nothing until you press ▶. Pause with Ctrl+Alt+M or quit the app. Nothing goes
-  to Anthropic unless you press Sugerir or turn the note-taker on. To erase your meetings, quit Pista and delete
+  to Anthropic unless you press Sugerir or turn the note-taker on.
+- **The Central** (the sphere of the overlay) lists your meetings, inside the same overlay, so it stays out of a shared
+  screen too. There you delete one meeting (after confirming; not the one in progress) or export it as a `.md` file to
+  your Downloads folder, which is not sent anywhere. To erase all of them, quit Pista and delete
   `%APPDATA%\pista\pista.db`; delete the whole `%APPDATA%\pista` folder to also erase your keys.

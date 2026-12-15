@@ -30,6 +30,15 @@ describe('notas de Pista', () => {
     expect(notes['Datos']).toEqual(['4 personas por turno.']);
   });
 
+  it('la explicación de una sección copiada como punto se deja afuera (pasó en la corrida de la Fase 8)', () => {
+    const { notes } = parseNotes(
+      '## Situación\n- quiénes son, qué hacen y el contexto del problema.\n- Ellos manejan un presupuesto trimestral.\n' +
+        '## Datos\n- Cifras, fechas, plazos, nombres, cargos y herramientas que se dijeron\n- Presupuesto: 50 millones.',
+    );
+    expect(notes['Situación']).toEqual(['Ellos manejan un presupuesto trimestral.']);
+    expect(notes['Datos']).toEqual(['Presupuesto: 50 millones.']);
+  });
+
   it('un título con su primer punto en la misma línea también vale, pero no un punto que empieza con un título', () => {
     const { notes, found } = parseNotes(
       ['```', 'Situación: distribuidora en crecimiento.', '**Dolores:** atrasos desde marzo.', '- Datos: no es título.', '```'].join('\n'),

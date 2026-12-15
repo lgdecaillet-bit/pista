@@ -74,10 +74,21 @@ describe('borrador de «Mis notas»', () => {
 describe('preferencias', () => {
   it('el anotador viene apagado la primera vez (entrada 96) y se recuerda lo que se eligió', () => {
     const file = path.join(tmp(), 'preferencias.json');
-    expect(new PrefsFile(file).get()).toEqual({ annotator: false });
+    expect(new PrefsFile(file).get()).toEqual({ annotator: false, module: 'central' });
     new PrefsFile(file).set({ annotator: true });
-    expect(new PrefsFile(file).get()).toEqual({ annotator: true });
+    expect(new PrefsFile(file).get()).toEqual({ annotator: true, module: 'central' });
     fs.writeFileSync(file, '[1, 2]');
-    expect(new PrefsFile(file).get()).toEqual({ annotator: false });
+    expect(new PrefsFile(file).get()).toEqual({ annotator: false, module: 'central' });
+  });
+
+  it('los ajustes abren en el último módulo usado; uno desconocido vuelve a la Central (Fase 8)', () => {
+    const file = path.join(tmp(), 'preferencias.json');
+    new PrefsFile(file).set({ module: 'conexiones' });
+    expect(new PrefsFile(file).get()).toEqual({ annotator: false, module: 'conexiones' });
+    // Changing one preference keeps the other.
+    new PrefsFile(file).set({ annotator: true });
+    expect(new PrefsFile(file).get()).toEqual({ annotator: true, module: 'conexiones' });
+    fs.writeFileSync(file, JSON.stringify({ anotador: true, ajustes: 'perfil' }));
+    expect(new PrefsFile(file).get()).toEqual({ annotator: true, module: 'central' });
   });
 });
