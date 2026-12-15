@@ -2,6 +2,7 @@
 // answer with Claude.
 //   --test-audio=<folder>  plays <folder>/yo.wav and <folder>/ellos.wav instead of the microphone and the call
 //   --exit-after-test      prints a summary and quits when the test audio ends
+//   --sugerir-en=12,30,48  with --test-audio: presses «Sugerir» at those seconds of the test audio
 //   --capturable           development only: lets screenshots see the overlay (for documentation)
 //   --bienvenida           opens the welcome again, even if it was already done
 //   --al-iniciar           Windows opened it at sign-in: starts hidden and paused (tray.ts)
@@ -12,9 +13,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BET_SILENCE_MS } from '../audio/segmenter';
 import { anthropicBrain, checkAnthropicKey } from '../brain/anthropic';
-import { Feed } from '../brain/feed';
+import { Asker } from '../brain/ask';
+import type { Turn } from '../brain/prompt';
 import { BrainError, costUsd, type Brain } from '../brain/provider';
-import { Speculator, type Answer } from '../brain/speculator';
 import { Warmer } from '../brain/warm';
 import { Bets } from '../stt/bets';
 import { echoesOf, isEcho } from '../stt/dedupe';
@@ -22,7 +23,19 @@ import { cleanTranscript } from '../stt/filters';
 import { checkGroqKey, GROQ_WARM_URL, GroqError, transcribeGroq } from '../stt/groq';
 import { words } from '../stt/text';
 import { Transcriber } from '../stt/transcriber';
-import type { EngineConfig, EngineEvent, KeyResult, Line, OverlayEvent, OverlayState, Speaker, WelcomePage, WelcomeState } from '../shared/ipc';
+import type {
+  EngineCommand,
+  EngineConfig,
+  EngineEvent,
+  KeyResult,
+  Line,
+  OverlayEvent,
+  OverlayState,
+  Speaker,
+  Suggestion,
+  WelcomePage,
+  WelcomeState,
+} from '../shared/ipc';
 import { readKey, saveKey } from './secrets';
 import { fadeIn, makeStealth, STEALTH_OPTIONS } from './stealth';
 import { createTray, refreshTray, STARTUP_ARG } from './tray';
@@ -30,6 +43,12 @@ import { createTray, refreshTray, STARTUP_ARG } from './tray';
 const arg = (k: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const testDir = arg('test-audio');
 const exitAfterTest = process.argv.includes('--exit-after-test');
+/** Test mode: the seconds of the test audio at which «Sugerir» is pressed. */
+const suggestAt = (arg('sugerir-en') ?? '')
+  .split(/[\s,]+/) // PowerShell turns «12,30,48» into «12 30 48»
+  .filter(Boolean)
+  .map(Number)
+  .filter((n) => Number.isFinite(n) && n >= 0);
 const capturable = process.argv.includes('--capturable') && !app.isPackaged;
 /** Opened by Windows at sign-in: nothing shows and nothing is heard until the user asks (entry 70). */
 let startHidden = process.argv.includes(STARTUP_ARG);
@@ -80,7 +99,7 @@ const state: OverlayState = {
   engine: null,
   brain: 'needs-key',
   brainProblem: null,
-  answers: true,
+  askKey: false,
 };
 
 const toOverlay = (e: OverlayEvent) => overlay?.webContents.send('overlay:event', e);
@@ -98,14 +117,13 @@ const pushState = () => {
   toWelcome();
 };
 
-// ---- The brain: what to say, written when "Ellos" stop talking (entries 35 and 41 of the bitácora). ----
+// ---- The brain: what to say, thought when the user presses «Sugerir» (entry 80 of the bitácora). ----
 let brain: Brain | null = null;
-let speculator: Speculator | null = null;
-let answer: Answer | null = null;
-/** When "Ellos" last stopped talking, to log how long the answer took to show. Null while they talk. */
-let ellosStoppedAt: number | null = null;
-/** Answers that reached the screen, for the summary of the test mode. */
-const answers: { id: number; question: string; text: string; visibleMs: number | null; settled: boolean }[] = [];
+let asker: Asker | null = null;
+/** «Sugerir» was pressed without the key: suggest as soon as it is saved. */
+let suggestAfterKey = false;
+/** Presses of the test mode, for the summary: when, how long the transcription wait took, and what came out. */
+const presses: { en: number; esperaMs: number; sugerencia: Suggestion | null }[] = [];
 
 /** Keep the connections to the brain's provider and to the ear's open while the meeting is heard
  *  (entries 49 and 54 of the bitácora). PISTA_SIN_CONEXION_ABIERTA=1 turns both off, to measure the difference. */
@@ -115,60 +133,90 @@ let hasEarKey = false;
 const warmOff = process.env.PISTA_SIN_CONEXION_ABIERTA === '1';
 const syncWarmer = () => {
   const on = !warmOff && !state.paused;
-  warmer.keep(on && state.answers && brain ? (brain.warmUrl ?? null) : null);
+  warmer.keep(on && brain ? (brain.warmUrl ?? null) : null);
   earWarmer.keep(on && hasEarKey ? GROQ_WARM_URL : null);
 };
 
-const feed = new Feed({
-  partial: (s, t) => state.answers && speculator?.partial(s, t),
-  final: (s, t) => state.answers && speculator?.final(s, t),
-});
-
-function onAnswer(a: Answer | null) {
-  answer = a;
-  toOverlay({ type: 'answer', answer: a });
-  if (!a?.text) return;
-  const seen = answers.find((x) => x.id === a.id);
-  if (seen) {
-    seen.text = a.text;
-    seen.settled = a.settled;
-    if (!a.writing && a.settled) log(`respuesta completa: ${a.text.replace(/\s*\n\s*/g, ' / ')}`);
-    return;
-  }
-  const visibleMs = ellosStoppedAt === null ? null : Date.now() - ellosStoppedAt;
-  answers.push({ id: a.id, question: a.question, text: a.text, visibleMs, settled: a.settled });
-  log(`respuesta (${visibleMs === null ? 'mientras hablan' : `visible ${visibleMs} ms tras callar`}) a «${a.question}»`);
-}
-
 function useBrainKey(k: string | null) {
-  speculator?.stop();
-  speculator = null;
+  asker?.stop();
   brain = null;
   if (k) {
     brain = anthropicBrain(k);
-    // The AI is asked when a bet comes back (two words are enough), not on every word: the drafts stay off.
-    speculator = new Speculator(
-      brain,
-      {
-        onAnswer,
-        onProblem: (e: BrainError) => {
-          state.brainProblem = e.message;
-          if (e.kind === 'key') useBrainKey(null);
-          log('problema del cerebro:', e.message);
-          pushState();
-        },
+    // One Asker for the whole session: a new key keeps the suggestions already made.
+    if (asker) asker.setBrain(brain);
+    else asker = new Asker(brain, {
+      onSuggestion: (s) => {
+        toOverlay({ type: 'suggestion', suggestion: s });
+        if (!s.writing && !s.error) log(`sugerencia completa: ${s.question ? `«${s.question}» → ` : ''}${s.text.replace(/\s*\n\s*/g, ' / ')}`);
       },
-      undefined,
-      { minWords: 2 },
-    );
+      onList: (list) => toOverlay({ type: 'suggestions', list }),
+      onProblem: (e: BrainError) => {
+        state.brainProblem = e.message;
+        log('problema del cerebro:', e.message);
+        if (e.kind === 'key') {
+          useBrainKey(null);
+          state.askKey = true;
+        }
+        pushState();
+      },
+    });
     state.brain = 'ready';
     state.brainProblem = null;
+    state.askKey = false;
   } else if (state.brain !== 'skipped') {
     state.brain = 'needs-key';
   }
-  feed.clear();
   syncWarmer();
   pushState();
+}
+
+/** The meeting so far, as the brain reads it. */
+const turns = (): Turn[] => [...lines].sort((a, b) => a.start - b.start).map((l) => ({ speaker: l.speaker, text: l.text }));
+
+/** How long «Sugerir» waits for the phrase in progress to be transcribed (entry 80). */
+const FLUSH_WAIT_MS = 1500;
+let flushed: ((open: Speaker[]) => void) | null = null;
+/** Waiting for the next phrase (or bet) of "Ellos" to go out to be transcribed. */
+let ellosPhrase: (() => void) | null = null;
+
+/** Closes the phrases in progress and waits for what is still being transcribed, up to FLUSH_WAIT_MS. If "Ellos"
+ *  had just started a phrase, it stays open and the wait includes its bet or its end. */
+async function catchUp(): Promise<void> {
+  const ack =
+    state.paused || !engine
+      ? Promise.resolve<Speaker[]>([])
+      : new Promise<Speaker[]>((r) => {
+          flushed?.([]);
+          flushed = r;
+          command('flush');
+        });
+  const all = ack
+    .then((open) => (open.includes('ellos') ? new Promise<void>((r) => (ellosPhrase = r)) : undefined))
+    .then(() => transcriber.idle());
+  await Promise.race([all, new Promise((r) => setTimeout(r, FLUSH_WAIT_MS))]);
+  ellosPhrase = null;
+}
+
+/** «Sugerir»: the button, Ctrl+Alt+Enter or the test mode. `onWait` gets how long the transcription took to catch up.
+ *  Resolves with the finished suggestion; null without the key or when a newer press cancelled it. */
+async function suggest(onWait?: (ms: number) => void): Promise<Suggestion | null> {
+  if (overlay && !overlay.isVisible() && !welcome) void fadeIn(overlay);
+  toOverlay({ type: 'open-live' });
+  if (!asker || !brain) {
+    suggestAfterKey = true;
+    state.askKey = true;
+    log('sugerir: falta la clave de Claude');
+    pushState();
+    return null;
+  }
+  const t0 = Date.now();
+  const history = catchUp().then(() => {
+    const waited = Date.now() - t0;
+    log(`sugerir: transcripción al día en ${waited} ms`);
+    onWait?.(waited);
+    return turns();
+  });
+  return asker.ask(history);
 }
 
 const transcriber = new Transcriber(null, {
@@ -181,11 +229,7 @@ const transcriber = new Transcriber(null, {
     promptOf.delete(job.id);
     const verdict = bets.result(job.id);
     if (!verdict.show) return log(`(apuesta descartada: volvieron a hablar) ${job.speaker} ${job.start.toFixed(1)}s «${text.trim()}»`);
-    // From here on the brain hears what reached the screen: nothing, when the text is dropped below.
-    const nothing = (why: string) => {
-      feed.heard(job.speaker, job.id, '');
-      log(why);
-    };
+    const nothing = (why: string) => log(why);
     const clean = cleanTranscript(text);
     if (clean && repeatsContext(clean, prompt, job.end - job.start)) return nothing(`(repite el contexto) ${job.speaker} ${job.start.toFixed(1)}s «${clean}»`);
     const line: Line = { id: ++lineId, speaker: job.speaker, start: job.start, end: job.end, text: clean, ms };
@@ -202,7 +246,6 @@ const transcriber = new Transcriber(null, {
     const how = verdict.bet ? 'apuesta, ' : '';
     log(`${job.speaker === 'yo' ? 'Yo   ' : 'Ellos'} ${job.start.toFixed(1)}–${job.end.toFixed(1)}s (${how}groq ${ms} ms, visible ${silence + waited} ms tras callar): ${clean}`);
     toOverlay({ type: 'line', line });
-    feed.heard(job.speaker, job.id, clean);
   },
   onProblem: (p) => {
     state.problem = p?.message ?? null;
@@ -263,8 +306,14 @@ function onEngine(e: EngineEvent) {
       state.engine = e.mode === 'test' ? 'Audio de prueba' : `${e.mic ?? 'micrófono'} + audio del computador`;
       state.startedAt = Date.now();
       log('motor listo:', state.engine);
-      if (state.paused) engine?.webContents.send('engine:command', 'pause');
+      if (state.paused) command('pause');
       pushState();
+      // The test audio starts 0.2 s after 'ready' (engine/main.ts).
+      if (e.mode === 'test') for (const at of suggestAt) setTimeout(() => void pressForTest(at), at * 1000 + 200);
+      break;
+    case 'flushed':
+      flushed?.(e.open);
+      flushed = null;
       break;
     case 'speaking':
       state.speaking[e.speaker] = e.on;
@@ -272,29 +321,30 @@ function onEngine(e: EngineEvent) {
       break;
     case 'bet': {
       if (state.paused) return;
-      if (e.speaker === 'ellos') ellosStoppedAt = Date.now() - BET_SILENCE_MS;
       const id = ++jobId;
       arrivedAt.set(id, Date.now());
       silenceOf.set(id, BET_SILENCE_MS);
       bets.place(e.speaker, id);
       transcriber.add({ id, speaker: e.speaker, start: e.start, end: e.end, audio: e.audio });
+      if (e.speaker === 'ellos') phraseOut();
       break;
     }
     case 'resume':
-      if (e.speaker === 'ellos') ellosStoppedAt = null;
       bets.resume(e.speaker);
       break;
     case 'segment': {
       if (state.paused) return;
-      if (e.speaker === 'ellos' && ellosStoppedAt === null) ellosStoppedAt = Date.now() - CLOSE_SILENCE_MS;
       const id = ++jobId;
-      const { transcribe, removeNow, stands } = bets.end(e.speaker, id);
+      const { transcribe, removeNow } = bets.end(e.speaker, id);
       removeLines(removeNow);
-      feed.closed(e.speaker, { job: transcribe ? id : undefined, stands });
-      if (!transcribe) break;
+      if (!transcribe) {
+        if (e.speaker === 'ellos') phraseOut();
+        break;
+      }
       arrivedAt.set(id, Date.now());
       silenceOf.set(id, CLOSE_SILENCE_MS);
       transcriber.add({ id, speaker: e.speaker, start: e.start, end: e.end, audio: e.audio });
+      if (e.speaker === 'ellos') phraseOut();
       break;
     }
     case 'error':
@@ -309,13 +359,34 @@ function onEngine(e: EngineEvent) {
   }
 }
 
+/** Test mode: presses «Sugerir» at second `at` of the test audio and logs when the answer started to show. */
+async function pressForTest(at: number) {
+  log(`sugerir (prueba) a los ${at} s`);
+  let wait = 0;
+  const s = await suggest((ms) => (wait = ms));
+  presses.push({ en: at, esperaMs: wait, sugerencia: s });
+  if (s?.error) log(`sugerencia a los ${at} s falló: ${s.error}`);
+  else if (s) log(`sugerencia visible ${s.ms ?? '—'} ms tras pulsar (a los ${at} s; transcripción al día en ${wait} ms)`);
+  else if (!brain) log(`sugerencia a los ${at} s: falta la clave de Claude`);
+  else log(`sugerencia a los ${at} s: la canceló una pulsación más nueva`);
+}
+
 async function finishTest() {
   await transcriber.idle();
   const deadline = Date.now() + 15_000;
-  while (speculator?.busy && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
-  const stats = speculator?.stats;
+  while ((asker?.busy || presses.length < suggestAt.length) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+  const stats = asker?.stats;
+  const shown = presses.map((p) => p.sugerencia?.ms).filter((n): n is number => typeof n === 'number').sort((a, b) => a - b);
   const brainSummary =
-    brain && stats ? { modelo: brain.model, llamadas: stats.calls, costoUsd: +costUsd(brain, stats.usage).toFixed(4), respuestas: answers } : null;
+    brain && stats
+      ? {
+          modelo: brain.model,
+          llamadas: stats.calls,
+          costoUsd: +costUsd(brain, stats.usage).toFixed(4),
+          visibleMsMediana: shown[Math.floor(shown.length / 2)] ?? null,
+          sugerencias: presses,
+        }
+      : null;
   warmer.stop();
   earWarmer.stop();
   const summary = {
@@ -328,21 +399,33 @@ async function finishTest() {
   };
   const out = path.join(testDir!, 'resultado.json');
   fs.writeFileSync(out, JSON.stringify(summary, null, 2));
-  const shown = answers.map((a) => a.visibleMs).filter((n): n is number => n !== null).sort((a, b) => a - b);
-  if (brainSummary) log(`cerebro: ${answers.length} respuestas, mediana ${shown[Math.floor(shown.length / 2)] ?? '—'} ms tras callar, ${stats!.calls} llamadas, ${brainSummary.costoUsd} USD`);
+  if (brainSummary)
+    log(`cerebro: ${presses.length} pulsaciones, visible ${shown.join(', ') || '—'} ms tras pulsar (mediana ${brainSummary.visibleMsMediana ?? '—'}), ${stats!.calls} llamadas, ${brainSummary.costoUsd} USD`);
   log(`resumen en ${out}`);
   app.quit();
 }
 
+/** A phrase (or bet) of "Ellos" went out to be transcribed: «Sugerir» may be waiting for it. */
+function phraseOut() {
+  ellosPhrase?.();
+  ellosPhrase = null;
+}
+
+function command(c: EngineCommand) {
+  engine?.webContents.send('engine:command', c);
+}
+
 function setPaused(p: boolean) {
   state.paused = p;
-  engine?.webContents.send('engine:command', p ? 'pause' : 'resume');
+  command(p ? 'pause' : 'resume');
   if (p) {
     state.speaking = { yo: false, ellos: false };
     bets.clear();
-    // Nothing is heard while paused: the answers in flight stop.
-    speculator?.stop();
-    ellosStoppedAt = null;
+    // The engine drops the phrase in progress: nothing to wait for.
+    flushed?.([]);
+    flushed = null;
+    ellosPhrase?.();
+    ellosPhrase = null;
   }
   syncWarmer();
   log(p ? 'en pausa' : 'escuchando');
@@ -400,7 +483,7 @@ function wireIpc() {
   ipcMain.on('overlay:ready', () => {
     pushState();
     lines.forEach((line) => toOverlay({ type: 'line', line }));
-    toOverlay({ type: 'answer', answer });
+    if (asker) toOverlay({ type: 'suggestions', list: asker.suggestions });
     if (startHidden) startHidden = false;
     else if (overlay && !overlay.isVisible() && !welcome) void fadeIn(overlay);
   });
@@ -428,6 +511,10 @@ function wireIpc() {
       saveKey('anthropic', clean);
       useBrainKey(clean);
       log('clave de Anthropic guardada');
+      if (suggestAfterKey) {
+        suggestAfterKey = false;
+        void suggest();
+      }
       return { ok: true };
     } catch (err) {
       return { ok: false, message: err instanceof BrainError ? err.message : 'No pude comprobar la clave. Revisa la conexión.' };
@@ -435,19 +522,15 @@ function wireIpc() {
   });
   ipcMain.on('overlay:skip-brain', () => {
     state.brain = 'skipped';
+    state.askKey = false;
+    suggestAfterKey = false;
     pushState();
   });
+  ipcMain.on('overlay:suggest', () => void suggest());
   ipcMain.on('overlay:toggle-pause', () => setPaused(!state.paused));
   ipcMain.on('overlay:hide', () => overlay?.hide());
   ipcMain.on('overlay:open-keys', () => void shell.openExternal('https://console.groq.com/keys'));
   ipcMain.on('overlay:open-brain-keys', () => void shell.openExternal('https://console.anthropic.com/settings/keys'));
-  ipcMain.on('overlay:set-answers', (_e, on: boolean) => {
-    state.answers = !!on;
-    if (state.answers && !brain) state.brain = 'needs-key';
-    log(state.answers ? 'respuestas encendidas' : 'respuestas apagadas');
-    syncWarmer();
-    pushState();
-  });
   ipcMain.on('overlay:copy', (_e, text: string) => clipboard.writeText(String(text ?? '')));
   ipcMain.on('overlay:show-welcome', () => {
     if (welcome) return welcome.focus();
@@ -520,6 +603,8 @@ function wireShortcuts() {
   const keys: [string, () => void][] = [
     ['CommandOrControl+Alt+H', toggleOverlay],
     ['CommandOrControl+Alt+M', () => setPaused(!state.paused)],
+    // Not Ctrl+Enter: in Teams and Slack that sends the message (entry 80).
+    ['CommandOrControl+Alt+Enter', () => void suggest()],
   ];
   for (const [acc, fn] of keys) if (!globalShortcut.register(acc, fn)) log(`no pude registrar el atajo ${acc}`);
 }
@@ -528,8 +613,11 @@ app.whenReady().then(() => {
   wirePermissions();
   wireIpc();
   const env = (n: string) => process.env[n]?.trim() || null;
-  useKey(readKey('groq') ?? env('PISTA_KEY_GROQ'));
-  useBrainKey(readKey('anthropic') ?? env('PISTA_KEY_ANTHROPIC'));
+  // In the test mode the keys of scripts/con-claves.ps1 come first: another Groq key can be used when the saved one
+  // has used up its free limit (entry 54).
+  const key = (saved: string | null, fromEnv: string | null) => (testDir ? (fromEnv ?? saved) : (saved ?? fromEnv));
+  useKey(key(readKey('groq'), env('PISTA_KEY_GROQ')));
+  useBrainKey(key(readKey('anthropic'), env('PISTA_KEY_ANTHROPIC')));
   if (needsWelcome()) createWelcome();
   createOverlay();
   createEngine();

@@ -90,4 +90,27 @@ describe('Segmenter', () => {
       expect(types(run([[0.9, 2000], [0, 500], [0.9, 1500], [0, 1300]]))).toEqual(['start', 'end']);
     });
   });
+
+  it('«Sugerir» closes a phrase in progress that has enough speech, and the next words start a new one', () => {
+    const s = new Segmenter();
+    for (let i = 0; i < Math.round(1500 / FRAME_MS); i++) s.push(frame(), 0.9);
+    const cut = s.cut();
+    expect(cut?.type).toBe('end');
+    expect(s.speaking).toBe(false);
+    expect(s.push(frame(), 0.9)?.type).toBe('start');
+  });
+
+  it('«Sugerir» leaves open a phrase that just started, so its first words are not lost', () => {
+    const s = new Segmenter();
+    for (let i = 0; i < Math.round(200 / FRAME_MS); i++) s.push(frame(), 0.9);
+    expect(s.cut()).toBeNull();
+    expect(s.speaking).toBe(true);
+    for (let i = 0; i < Math.round(1500 / FRAME_MS); i++) s.push(frame(), 0.9);
+    const ev = s.flush();
+    expect(ev?.type === 'end' && ev.segment.end - ev.segment.start).toBeGreaterThan(1.6);
+  });
+
+  it('«Sugerir» does nothing when nobody is talking', () => {
+    expect(new Segmenter().cut()).toBeNull();
+  });
 });

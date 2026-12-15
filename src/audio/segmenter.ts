@@ -126,6 +126,14 @@ export class Segmenter {
     return this.active ? this.close('flush') : null;
   }
 
+  /**
+   * «Sugerir» (entry 80 of the bitácora): closes the phrase in progress so it is transcribed now, but only when it
+   * already has enough speech. A phrase that just started stays open: closing it would drop its first words.
+   */
+  cut(): SegmenterEvent | null {
+    return this.active && this.enoughSpeech() ? this.close('flush') : null;
+  }
+
   reset(): void {
     this.active = false;
     this.frames = [];

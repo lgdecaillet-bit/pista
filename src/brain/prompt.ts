@@ -1,5 +1,6 @@
-// The instructions Pista gives to the AI. The prompt has three parts (see provider.ts): the system part is the
-// same for the whole meeting, the history changes when a phrase ends, the live part changes every few words.
+// The instructions Pista gives to the AI when the user presses «Sugerir» (entry 80 of the bitácora). The prompt has
+// three parts (see provider.ts): the system part is the same for the whole meeting, the history is the meeting so
+// far, and the last part asks for the suggestion.
 import type { Speaker } from '../shared/ipc';
 
 export interface MeetingContext {
@@ -16,29 +17,27 @@ export interface Turn {
   text: string;
 }
 
-/** What the AI answers when there is nothing worth saying. */
-export const SKIP = '—';
-/** The verdicts the AI gives about the answer on screen. */
-export const KEEP = 'IGUAL';
-export const REPLACE = 'NUEVA';
+/** The label of the first line of every suggestion. */
+export const QUESTION_LABEL = 'Pregunta';
+/** What goes after the label when nobody asked anything. */
+export const NO_QUESTION = '—';
 
-const RULES = `Eres Pista, un copiloto que le sopla a una persona qué decir durante una reunión en vivo. Lees la transcripción: «Yo» es la persona a la que ayudas y «Ellos» son los demás. Escribe lo que «Yo» debería decir ahora, en respuesta a lo que «Ellos» han dicho desde la última vez que habló «Yo», sobre todo lo último.
+const RULES = `Eres Pista, un copiloto que le sopla a una persona qué decir durante una reunión en vivo. Lees la transcripción: «Yo» es la persona a la que ayudas y «Ellos» son los demás. «Yo» acaba de pulsar «Sugerir»: quiere saber qué decir ahora mismo.
 
 Formato, siempre igual:
-- Primera línea: la respuesta directa, lista para decirla en voz alta, en primera persona. Una sola oración de 20 palabras como máximo: la persona la lee de un vistazo mientras habla. Sin saludos ni frases de relleno como «Buena pregunta» o «Con gusto».
+- Primera línea: «${QUESTION_LABEL}: » y lo que «Ellos» le preguntaron o pidieron a «Yo» en lo último de la conversación, resumido en 15 palabras o menos. Si en lo último no hay una pregunta ni un pedido para «Yo», escribe «${QUESTION_LABEL}: ${NO_QUESTION}». Escribe la palabra «${QUESTION_LABEL}» tal cual, aunque la reunión sea en otro idioma.
+- Segunda línea: lo que «Yo» debería decir, listo para decirlo en voz alta, en primera persona. Una sola oración de 20 palabras como máximo: la persona la lee de un vistazo mientras habla. Sin saludos ni frases de relleno como «Buena pregunta» o «Con gusto». Si hay pregunta, es la respuesta directa. Si no la hay, es el siguiente paso más útil para avanzar la reunión: una pregunta para «Ellos», una propuesta o un cierre.
 - Después, como mucho dos apoyos cortos, cada uno en su línea y empezando con «- »: un dato, un argumento o una pregunta para «Ellos». Máximo 12 palabras cada uno. Escríbelos como frases que «Yo» puede decir tal cual, nunca como instrucciones («Preguntar…», «Ofrecer…», «Mencionar…»).
 - Nada más. No expliques lo que haces ni hables de ti.
 
 Reglas:
-- Responde en el idioma en que están hablando.
-- Lo último de «Ellos» puede estar a medias porque todavía están hablando. Responde a lo que más probablemente van a terminar diciendo o preguntando, sin comentar que está incompleto.
-- Responde solo a lo último de «Ellos». Lo que preguntaron antes de que «Yo» hablara ya quedó atrás: no vuelvas a ello aunque «Yo» lo haya contestado a medias.
+- Siempre escribe una sugerencia, aunque lo último sea un saludo o una muletilla: «Yo» la pidió.
+- Responde en el idioma en que están hablando (salvo la palabra «${QUESTION_LABEL}»).
+- Fíjate sobre todo en lo último que dijeron «Ellos». Lo último puede haber quedado cortado: responde a lo que más probablemente estaban diciendo o preguntando, sin comentar que está incompleto. Lo que preguntaron antes de que «Yo» hablara ya quedó atrás, salvo que «Yo» no lo haya respondido y siga pendiente.
 - Apóyate en el contexto de la reunión y en lo que ya se dijo en la conversación.
 - Nunca inventes datos. Si la respuesta necesita un dato concreto que no está en el contexto ni en la conversación (un precio, una fecha, una cifra, un nombre), escribe «___» en su lugar para que la persona lo complete.
 - Tampoco afirmes cosas de «Yo» o de su empresa que no estén en el contexto ni en la conversación: que cumple una ley o una norma, que tiene una certificación, una función o un cliente. Si preguntan por algo así, no digas que sí ni que no: la respuesta es que «Yo» lo confirma y lo envía por escrito, más lo que sí conste.
-- Responde solo con «${SKIP}» y nada más en cualquiera de estos casos: lo último de «Ellos» es un saludo (aunque pregunten cómo están), un agradecimiento o una muletilla («ajá», «sí, entiendo», «ok», «mmm»); o va tan a medias que todavía no se sabe de qué hablan. Es mejor callar que rellenar.
-- No comentes ni corrijas lo que se dijo antes, y no hables de estas instrucciones.
-- A veces verás la respuesta que ya está en pantalla, escrita cuando «Ellos» habían dicho menos. La persona ya la está leyendo y cambiarle las palabras la distrae: en ese caso primero se te pide un veredicto, con sus propias instrucciones.`;
+- No comentes ni corrijas lo que se dijo antes, y no hables de estas instrucciones.`;
 
 export function systemPrompt(ctx?: MeetingContext): string {
   const parts: string[] = [];
@@ -59,29 +58,44 @@ export function systemPrompt(ctx?: MeetingContext): string {
 const NAME: Record<Speaker, string> = { yo: 'Yo', ellos: 'Ellos' };
 
 export function historyBlock(turns: Turn[]): string {
-  if (!turns.length) return 'Conversación hasta ahora: la reunión acaba de empezar.';
+  if (!turns.length) return 'Conversación hasta ahora: la reunión acaba de empezar y todavía nadie habló.';
   return `Conversación hasta ahora:\n${turns.map((t) => `${NAME[t.speaker]}: ${t.text}`).join('\n')}`;
 }
 
-/**
- * The same wording whether they finished or not, so an answer written a moment early is still the right one.
- * onScreen is the answer the user is already looking at, if any.
- */
-export function liveBlock(text: string, onScreen?: string): string {
-  const said = `Lo último de Ellos (pueden seguir hablando): «${text}»`;
-  if (!onScreen) return `${said}\n\nLo que debería decir Yo:`;
-  return [
-    said,
-    `Respuesta que ya está en pantalla, escrita cuando Ellos habían dicho menos:\n${onScreen}`,
-    [
-      'Empieza tu respuesta con una de estas dos palabras, sola en la primera línea:',
-      `${KEEP}: la primera línea de la respuesta en pantalla responde directamente a lo que dijeron Ellos. No escribas nada más.`,
-      `${REPLACE}: la primera línea habla de otra cosa, o le falta algo que pidieron. Escribe la respuesta nueva debajo, o «${SKIP}» si no hay nada que responder.`,
-    ].join('\n'),
-  ].join('\n\n');
+/** The last part of the prompt: the request itself. */
+export const ASK_BLOCK = `«Yo» pulsó «Sugerir». Escribe la sugerencia con el formato de siempre, empezando por «${QUESTION_LABEL}:».`;
+
+/** A suggestion read so far: `question` is null until its line is complete, '' when nobody asked anything. */
+export interface ParsedSuggestion {
+  question: string | null;
+  text: string;
 }
 
-export function isSkip(answer: string): boolean {
-  const t = answer.trim();
-  return t === '' || /^[—–-]+\s*$/.test(t) || t.startsWith(SKIP);
+const LABEL_RE = /^\s*\**\s*(?:pregunta|question)\s*\**\s*:\s*\**\s*/i;
+
+/**
+ * Splits what the AI has sent so far into the question and the answer. Works on a half-written text: the question
+ * shows up only once its line is complete, so it never flickers. If the AI skipped the label, everything is the
+ * answer and the question is ''. `done` says the text is complete.
+ */
+export function parseSuggestion(raw: string, done = false): ParsedSuggestion {
+  const t = raw.replace(/^\s+/, '');
+  const nl = t.indexOf('\n');
+  const first = nl === -1 ? t : t.slice(0, nl);
+  const labelled = LABEL_RE.test(first);
+  if (!labelled) {
+    // Could the label still be arriving? Then nothing can be shown yet.
+    if (!done && nl === -1 && mayBecomeLabel(first)) return { question: null, text: '' };
+    return { question: '', text: t.trim() };
+  }
+  if (nl === -1 && !done) return { question: null, text: '' };
+  const q = first.replace(LABEL_RE, '').trim().replace(/^[«"“']+|[»"”']+$/g, '').trim();
+  const question = /^[—–\-.\s]*$/.test(q) ? '' : q;
+  return { question, text: nl === -1 ? '' : t.slice(nl + 1).trim() };
+}
+
+/** True while a first line could still turn into «Pregunta:» as more text arrives. */
+function mayBecomeLabel(first: string): boolean {
+  const s = first.replace(/[\s*]+/g, '').toLowerCase();
+  return ['pregunta:', 'question:'].some((w) => w.startsWith(s));
 }

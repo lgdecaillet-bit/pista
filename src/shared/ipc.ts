@@ -16,6 +16,9 @@ export type EngineEvent =
   | { type: 'resume'; speaker: Speaker }
   | { type: 'levels'; yo: number; ellos: number }
   | { type: 'test-ended' }
+  /** The phrases in progress were closed, as the 'flush' command asked (each one already went as 'segment').
+   *  `open`: channels whose phrase had just started and stays open, not to lose its first words. */
+  | { type: 'flushed'; open: Speaker[] }
   | { type: 'error'; message: string };
 
 export interface Line {
@@ -41,27 +44,39 @@ export interface OverlayState {
   engine: string | null;
   brain: BrainStatus;
   brainProblem: string | null;
-  /** The «Respuestas» switch: off, the brain is not asked and its card is not shown (entry 62). */
-  answers: boolean;
+  /** «Sugerir» was pressed without the brain's key: the overlay shows the key card (entry 80). */
+  askKey: boolean;
 }
 
-/** The suggested answer on screen. */
-export interface ShownAnswer {
+/** What «Sugerir» produced (entry 80 of the bitácora). */
+export interface Suggestion {
   id: number;
-  /** What "Ellos" had said when it was requested. */
-  question: string;
+  /** What "Ellos" asked, in a few words: null while it is still being thought, '' when they asked nothing. */
+  question: string | null;
+  /** What to say: the first line, then up to two supports starting with «- ». */
   text: string;
-  /** Text is still arriving. */
+  /** Still being thought or written. */
   writing: boolean;
-  /** False while "Ellos" may still be talking: it may still change. */
-  settled: boolean;
+  /** When «Sugerir» was pressed (ms since 1970). */
+  at: number;
+  /** How long after the press the answer started to show, in ms; null until it does. */
+  ms: number | null;
+  /** The model that wrote it, by its name for people («Claude Haiku 5.5»). */
+  model: string;
+  /** Why it failed, in words for the user; null when it did not. */
+  error: string | null;
 }
 
 export type OverlayEvent =
   | { type: 'state'; state: OverlayState }
   | { type: 'line'; line: Line }
   | { type: 'remove'; ids: number[] }
-  | { type: 'answer'; answer: ShownAnswer | null };
+  /** One suggestion changed. */
+  | { type: 'suggestion'; suggestion: Suggestion }
+  /** The suggestions of the meeting, oldest first, to go through them with ‹ ›. */
+  | { type: 'suggestions'; list: Suggestion[] }
+  /** «Sugerir» was pressed: show the live view with the suggestion card. */
+  | { type: 'open-live' };
 
 export type KeyResult = { ok: boolean; message?: string };
 
@@ -76,8 +91,8 @@ export interface OverlayApi {
   resize(height: number): void;
   openKeys(): void;
   openBrainKeys(): void;
-  /** Turn the answers on or off. On, with the brain turned down for now, asks for its key again. */
-  setAnswers(on: boolean): void;
+  /** «Sugerir»: what to say now, thought at this moment (entry 80). */
+  suggest(): void;
   /** Put a text on the clipboard (the overlay window never takes focus, so it goes through the main process). */
   copy(text: string): void;
   /** Open the welcome again. */
@@ -112,8 +127,11 @@ export interface WelcomeApi {
   done(): void;
 }
 
+export type EngineCommand = 'pause' | 'resume' | 'flush';
+
 export interface EngineApi {
   config(): Promise<EngineConfig>;
   send(e: EngineEvent): void;
-  onCommand(cb: (c: 'pause' | 'resume') => void): void;
+  /** 'flush' closes the phrases in progress, so they are transcribed now (for «Sugerir»). */
+  onCommand(cb: (c: EngineCommand) => void): void;
 }

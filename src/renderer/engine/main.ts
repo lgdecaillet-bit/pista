@@ -84,6 +84,16 @@ async function main() {
 
   let paused = false;
   api.onCommand((c) => {
+    if (c === 'flush') {
+      // «Sugerir»: close the phrase in progress on both channels once the frames already heard are processed, so
+      // its transcription starts now instead of after the silence that would close it. A phrase that just started
+      // stays open (Segmenter.cut) and the reply says so.
+      if (paused) return send({ type: 'flushed', open: [] });
+      flushWanted.fill(true);
+      void process(0);
+      void process(1);
+      return;
+    }
     paused = c === 'pause';
     if (paused)
       for (const ch of channels) {
@@ -96,6 +106,7 @@ async function main() {
   // Frames are processed in order, one at a time per channel.
   const queues: Float32Array[][] = [[], []];
   const busy = [false, false];
+  const flushWanted = [false, false];
   const process = async (k: number) => {
     if (busy[k]) return;
     busy[k] = true;
@@ -108,6 +119,11 @@ async function main() {
       ch.level = Math.max(Math.sqrt(s / raw.length), ch.level * 0.9);
       const ev = ch.segmenter.push(raw, await ch.silero.prob(ch.agc.process(raw)));
       if (ev) handle(ch, ev);
+    }
+    if (flushWanted[k]) {
+      flushWanted[k] = false;
+      handle(ch, ch.segmenter.cut());
+      if (!flushWanted.some(Boolean)) send({ type: 'flushed', open: channels.filter((c) => c.segmenter.speaking).map((c) => c.speaker) });
     }
     busy[k] = false;
   };

@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { historyBlock, parseSuggestion, systemPrompt } from './prompt';
+
+describe('parseSuggestion', () => {
+  it('splits the question from the answer', () => {
+    const raw = 'Pregunta: ¿Pueden integrarlo con HubSpot?\nCon HubSpot ___.\n- ¿Qué usan hoy para WhatsApp?';
+    expect(parseSuggestion(raw, true)).toEqual({
+      question: '¿Pueden integrarlo con HubSpot?',
+      text: 'Con HubSpot ___.\n- ¿Qué usan hoy para WhatsApp?',
+    });
+  });
+
+  it('«Pregunta: —» means they asked nothing', () => {
+    expect(parseSuggestion('Pregunta: —\n¿Qué es lo más urgente para ustedes?', true)).toEqual({
+      question: '',
+      text: '¿Qué es lo más urgente para ustedes?',
+    });
+    expect(parseSuggestion('Pregunta: -\nSigamos.', true).question).toBe('');
+  });
+
+  it('while the text arrives: nothing until the question line is complete', () => {
+    const full = 'Pregunta: Qué incluye el soporte\nIncluye soporte por correo.';
+    const seen = Array.from({ length: full.length + 1 }, (_, i) => parseSuggestion(full.slice(0, i)));
+    const cut = full.indexOf('\n');
+    for (let i = 0; i <= cut; i++) expect(seen[i]).toEqual({ question: null, text: '' });
+    expect(seen[cut + 1]).toEqual({ question: 'Qué incluye el soporte', text: '' });
+    expect(seen[cut + 9]).toEqual({ question: 'Qué incluye el soporte', text: 'Incluye' });
+    expect(seen.at(-1)).toEqual({ question: 'Qué incluye el soporte', text: 'Incluye soporte por correo.' });
+  });
+
+  it('the label may come in pieces, with quotes or bold', () => {
+    expect(parseSuggestion('Preg')).toEqual({ question: null, text: '' });
+    expect(parseSuggestion('**Pregunta:** «Cuánto cuesta»\nCuesta ___.', true)).toEqual({ question: 'Cuánto cuesta', text: 'Cuesta ___.' });
+    expect(parseSuggestion('Question: How much is it?\nIt is ___.', true).question).toBe('How much is it?');
+  });
+
+  it('if the AI skips the label, everything is the answer', () => {
+    expect(parseSuggestion('El paquete cuesta ___.')).toEqual({ question: '', text: 'El paquete cuesta ___.' });
+    expect(parseSuggestion('Perfecto, lo vemos.\n- Te envío ___', true)).toEqual({ question: '', text: 'Perfecto, lo vemos.\n- Te envío ___' });
+  });
+
+  it('a complete text with only the question line has an empty answer', () => {
+    expect(parseSuggestion('Pregunta: Cuánto cuesta', true)).toEqual({ question: 'Cuánto cuesta', text: '' });
+  });
+});
+
+describe('prompt', () => {
+  it('asks always for a suggestion, with the question first, and no verdicts', () => {
+    const p = systemPrompt();
+    expect(p).toContain('Pregunta:');
+    expect(p).toContain('___');
+    expect(p).not.toMatch(/IGUAL|NUEVA/);
+  });
+
+  it('keeps the context the user loaded', () => {
+    expect(systemPrompt({ notes: 'Precio: 100 USD' })).toContain('Precio: 100 USD');
+  });
+
+  it('says when nobody spoke yet', () => {
+    expect(historyBlock([])).toMatch(/acaba de empezar/);
+    expect(historyBlock([{ speaker: 'yo', text: 'Hola' }])).toBe('Conversación hasta ahora:\nYo: Hola');
+  });
+});

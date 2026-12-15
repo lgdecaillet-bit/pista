@@ -180,6 +180,31 @@ kbd {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text);
 }
+.sug-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  flex: none;
+  padding: 0 12px 0 10px;
+  margin-right: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--orange);
+  color: var(--ink);
+  font: 700 12px var(--display);
+  white-space: nowrap;
+  transition: box-shadow 0.18s;
+}
+.sug-btn:hover {
+  box-shadow: 0 6px 18px rgba(255, 91, 0, 0.3);
+}
+.sug-btn.busy svg {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
 .is-paused .pause-btn {
   background: var(--orange);
   color: var(--ink);
@@ -211,8 +236,8 @@ kbd {
   color: #ffd3bd;
 }
 
-/* What to say */
-.say-card {
+/* «Sugerir»: what to say */
+.sug-card {
   position: relative;
   margin: 10px 10px 0;
   padding: 12px 14px 13px;
@@ -225,7 +250,7 @@ kbd {
   animation: rise 0.3s ease-out;
 }
 /* A discreet liquid background: coral and violet, as the kit allows. */
-.say-card::before {
+.sug-card::before {
   content: '';
   position: absolute;
   inset: -40% -20% auto auto;
@@ -236,17 +261,14 @@ kbd {
   filter: blur(10px);
   pointer-events: none;
 }
-.say-card > * {
+.sug-card > * {
   position: relative;
-}
-.say-card.draft {
-  opacity: 0.78;
 }
 .say-hd {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 7px;
+  gap: 6px;
+  margin-bottom: 4px;
   user-select: none;
 }
 .kicker {
@@ -254,28 +276,6 @@ kbd {
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--soft);
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--mute);
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  padding: 1px 8px;
-}
-.chip.changing {
-  color: var(--orange-on-ink);
-  border-color: rgba(255, 122, 51, 0.4);
-}
-.chip.changing::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: dot 1s infinite;
 }
 .mini {
   border: 0;
@@ -338,10 +338,66 @@ kbd {
   border-radius: 50%;
   background: var(--mute);
 }
-.say-empty {
-  margin: 0;
+.kicker.say-k {
+  display: block;
+  margin: 0 0 5px;
+}
+.asked {
+  margin: 0 0 10px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.asked.none {
   color: var(--mute);
   font-size: 12.5px;
+}
+.navs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 4px;
+  color: var(--mute);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.nav-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--soft);
+  display: grid;
+  place-items: center;
+}
+.nav-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+.nav-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.say-meta {
+  margin: 9px 0 0;
+  color: var(--dim);
+  font-size: 11px;
+}
+.thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 4px;
+  color: var(--mute);
+  font-size: 12.5px;
+}
+.hint {
+  margin: 10px 14px 0;
+  color: var(--dim);
+  font-size: 12px;
+}
+.hint b {
+  color: var(--soft);
 }
 .say-problem {
   margin: 0 0 8px;
@@ -608,49 +664,6 @@ kbd {
   align-items: center;
   gap: 5px;
   color: var(--dim);
-}
-.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  color: var(--soft);
-  font-size: 12px;
-}
-.switch input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.switch .track {
-  width: 32px;
-  height: 18px;
-  border-radius: 999px;
-  background: #3b332d;
-  position: relative;
-  transition: background 0.3s;
-}
-.switch .track::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  transition: transform 0.3s;
-}
-.switch input:checked + .track {
-  background: var(--orange);
-}
-.switch input:checked + .track::after {
-  transform: translateX(14px);
-  background: var(--ink);
-}
-.switch input:focus-visible + .track {
-  outline: 2px solid var(--orange-on-ink);
-  outline-offset: 2px;
 }
 
 /* Settings */

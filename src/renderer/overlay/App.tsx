@@ -1,7 +1,8 @@
-// The overlay, on the design of docs/diseno/pista.html (entries 61 and 62 of the bitácora): a bar with the sphere,
-// the clock, Pause and Hide; under it, what to say and the transcript. The sphere opens a small settings view.
+// The overlay, on the design of the approved mockups (entries 61, 62 and 89 of the bitácora): a bar with the sphere,
+// the clock, «Sugerir», Pause and Hide; under it, the suggestion card and the transcript. The sphere opens a small
+// settings view. «Sugerir» asks only when pressed (entry 80).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { KeyResult, Line, OverlayApi, OverlayState, ShownAnswer, Speaker } from '../../shared/ipc';
+import type { KeyResult, Line, OverlayApi, OverlayState, Speaker, Suggestion } from '../../shared/ipc';
 
 declare global {
   interface Window {
@@ -20,7 +21,7 @@ const INITIAL: OverlayState = {
   engine: null,
   brain: 'skipped',
   brainProblem: null,
-  answers: true,
+  askKey: false,
 };
 
 function clock(ms: number) {
@@ -33,8 +34,9 @@ const who = (s: Speaker) => (s === 'yo' ? 'Yo' : 'Ellos');
 export function App() {
   const [state, setState] = useState(INITIAL);
   const [lines, setLines] = useState<Line[]>([]);
-  const [answer, setAnswer] = useState<ShownAnswer | null>(null);
-  const [hiddenAnswer, setHiddenAnswer] = useState<number | null>(null);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  /** The suggestion on the card, by id; null when the card is closed. */
+  const [viewing, setViewing] = useState<number | null>(null);
   const [settings, setSettings] = useState(false);
   /** Which key the settings open on, when a notice sends the user there. */
   const [settingsKey, setSettingsKey] = useState<KeyName | null>(null);
@@ -46,7 +48,16 @@ export function App() {
     api.onEvent((e) => {
       if (e.type === 'state') setState(e.state);
       else if (e.type === 'remove') setLines((ls) => ls.filter((l) => !e.ids.includes(l.id)));
-      else if (e.type === 'answer') setAnswer(e.answer);
+      else if (e.type === 'suggestions') {
+        setSuggestions(e.list);
+        // A new press shows its own suggestion; if the one on the card left the list, the card shows the last one.
+        setViewing((v) => {
+          const last = e.list.at(-1);
+          if (last?.writing) return last.id;
+          return v !== null && !e.list.some((x) => x.id === v) ? (last?.id ?? null) : v;
+        });
+      } else if (e.type === 'suggestion') setSuggestions((ls) => ls.map((x) => (x.id === e.suggestion.id ? e.suggestion : x)));
+      else if (e.type === 'open-live') setSettings(false);
       else setLines((ls) => [...ls, e.line].sort((a, b) => a.start - b.start).slice(-60));
     });
     api.ready();
@@ -72,7 +83,8 @@ export function App() {
   const live = !state.paused && !state.needsKey;
   const status = state.needsKey ? 'Falta la clave' : state.paused ? 'En pausa' : 'Escuchando';
   const talking: Speaker | null = state.speaking.ellos ? 'ellos' : state.speaking.yo ? 'yo' : null;
-  const showAnswer = state.answers && state.brain === 'ready' && !(answer && answer.id === hiddenAnswer);
+  const shown = suggestions.find((x) => x.id === viewing) ?? null;
+  const thinking = suggestions.some((x) => x.writing);
 
   return (
     <div className={'stack' + (live ? ' live' : '') + (state.paused ? ' is-paused' : '')} ref={root}>
@@ -92,6 +104,15 @@ export function App() {
           <i />
           {clock(now - state.startedAt)}
         </span>
+        <button
+          className={'sug-btn' + (thinking ? ' busy' : '')}
+          title="Sugerir · Ctrl Alt Enter"
+          aria-label="Sugerir qué decir"
+          onClick={() => api.suggest()}
+        >
+          <SparkIcon />
+          Sugerir
+        </button>
         <button
           className="icon-btn pause-btn"
           aria-pressed={state.paused}
@@ -128,7 +149,7 @@ export function App() {
           <>
             {state.paused && (
               <p className="notice">
-                <b>En pausa.</b> Pista no escucha ni envía nada. Vuelve con <kbd>Ctrl</kbd>
+                <b>En pausa.</b> Pista no escucha ni transcribe; «Sugerir» usa lo que ya se oyó. Vuelve con <kbd>Ctrl</kbd>
                 <kbd>Alt</kbd>
                 <kbd>M</kbd> o con ▶.
               </p>
@@ -144,25 +165,41 @@ export function App() {
                 )}
               </div>
             )}
-            {!state.paused && state.answers && state.brain === 'needs-key' && (
+            {state.askKey && state.brain !== 'ready' ? (
               <KeyCard
-                title="Conecta las respuestas"
-                lead="Claude escribe qué responder. Se paga por uso: menos de medio dólar por hora."
+                title="Para sugerir, conecta Claude"
+                lead="Claude escribe qué responder. Se paga por uso: cada sugerencia cuesta menos de un centavo de dólar."
                 problem={state.brainProblem}
                 placeholder="sk-ant-…"
                 save={(k) => api.setBrainKey(k)}
                 skip={() => api.skipBrain()}
+                skipLabel="Ahora no"
                 steps={[
                   <>
                     Abre <Link onClick={() => api.openBrainKeys()}>console.anthropic.com</Link>, carga saldo y crea una clave en «API
                     Keys».
                   </>,
-                  <>Pégala aquí.</>,
+                  <>Pégala aquí. Después se sugiere solo.</>,
                 ]}
               />
-            )}
-            {!state.paused && showAnswer && (
-              <AnswerCard answer={answer} problem={state.brainProblem} onHide={(id) => setHiddenAnswer(id)} />
+            ) : shown ? (
+              <SuggestionCard
+                s={shown}
+                index={suggestions.indexOf(shown)}
+                total={suggestions.length}
+                startedAt={state.startedAt}
+                go={(i) => setViewing(suggestions[i]?.id ?? null)}
+                close={() => setViewing(null)}
+              />
+            ) : (
+              suggestions.length === 0 &&
+              !state.paused && (
+                <p className="hint">
+                  Cuando te pregunten algo, pulsa <b>Sugerir</b> o <kbd>Ctrl</kbd>
+                  <kbd>Alt</kbd>
+                  <kbd>Enter</kbd>.
+                </p>
+              )
             )}
             <div className="lines" ref={body} aria-live="polite">
               {lines.length === 0 && !talking && (
@@ -224,11 +261,6 @@ export function App() {
               <LockIcon />
               Solo tú la ves
             </span>
-            <label className="switch" title="Encender o apagar las respuestas">
-              <span>Respuestas</span>
-              <input type="checkbox" checked={state.answers} onChange={(e) => api.setAnswers(e.target.checked)} />
-              <span className="track" aria-hidden="true" />
-            </label>
           </div>
         )}
       </section>
@@ -236,57 +268,101 @@ export function App() {
   );
 }
 
-/** What to say: the first line, big, to say out loud; below it, up to two supports. "___" is a fact Pista does not know. */
-function AnswerCard({ answer, problem, onHide }: { answer: ShownAnswer | null; problem: string | null; onHide: (id: number) => void }) {
+/** The card of «Sugerir», in three moments: thinking, the question it detected, and what to say with its supports.
+ *  "___" is a fact Pista does not know. ‹ › go through the earlier suggestions of the meeting. */
+function SuggestionCard(props: {
+  s: Suggestion;
+  index: number;
+  total: number;
+  startedAt: number;
+  go: (index: number) => void;
+  close: () => void;
+}) {
+  const { s, index, total } = props;
   const [copied, setCopied] = useState(false);
-  const [main, ...rest] = (answer?.text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const [main, ...rest] = s.text.split('\n').map((l) => l.trim()).filter(Boolean);
   const supports = rest.map((l) => l.replace(/^[-•]\s*/, ''));
-  const draft = !!answer && !answer.settled;
-  const caretAt = answer?.writing ? (supports.length ? supports.length - 1 : -1) : null;
+  const thinking = s.writing && s.question === null;
+  const caretAt = s.writing ? (supports.length ? supports.length - 1 : -1) : null;
   return (
-    <div className={'say-card' + (draft ? ' draft' : '')}>
+    <div className="sug-card" aria-live="polite">
       <div className="say-hd">
-        <span className="kicker">Qué decir</span>
-        {draft && <span className="chip changing">Puede cambiar</span>}
+        <span className="kicker">{thinking ? 'Pensando' : 'Te preguntaron'}</span>
         <span className="grow" />
-        {main && answer && (
-          <>
-            <button
-              className="mini"
-              onClick={() => {
-                api.copy(answer.text);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1200);
-              }}
-            >
-              {copied ? 'Copiado' : 'Copiar'}
+        {total > 1 && (
+          <span className="navs">
+            <button className="nav-btn" aria-label="Sugerencia anterior" disabled={index <= 0} onClick={() => props.go(index - 1)}>
+              <PrevIcon />
             </button>
-            <button className="mini" onClick={() => onHide(answer.id)}>
-              Ocultar
+            <span>
+              {index + 1} / {total}
+            </span>
+            <button className="nav-btn" aria-label="Sugerencia siguiente" disabled={index >= total - 1} onClick={() => props.go(index + 1)}>
+              <NextIcon />
             </button>
-          </>
+          </span>
         )}
+        {!thinking && main && (
+          <button
+            className="mini"
+            onClick={() => {
+              api.copy(s.text);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1200);
+            }}
+          >
+            {copied ? 'Copiado' : 'Copiar'}
+          </button>
+        )}
+        <button className="mini" title="Cerrar" onClick={props.close}>
+          Cerrar
+        </button>
       </div>
-      {problem && <p className="say-problem">{problem}</p>}
-      {main ? (
+      {thinking ? (
+        <div className="thinking">
+          <Dots />
+          Leyendo lo último de la reunión…
+        </div>
+      ) : (
         <>
-          <p className="say">
-            <Blanks text={main} />
-            {caretAt === -1 && <span className="caret" />}
-          </p>
-          {supports.length > 0 && (
-            <ul className="supports">
-              {supports.map((s, i) => (
-                <li key={i}>
-                  <Blanks text={s} />
-                  {caretAt === i && <span className="caret" />}
-                </li>
-              ))}
-            </ul>
+          {s.question ? (
+            <p className="asked">«{s.question}»</p>
+          ) : s.question === '' ? (
+            <p className="asked none">Nada directo. Lo más útil ahora:</p>
+          ) : null}
+          {s.error && <p className="say-problem">{s.error}</p>}
+          {(main || s.writing) && <span className="kicker say-k">Qué decir</span>}
+          {main ? (
+            <>
+              <p className="say">
+                <Blanks text={main} />
+                {caretAt === -1 && <span className="caret" />}
+              </p>
+              {supports.length > 0 && (
+                <ul className="supports">
+                  {supports.map((x, i) => (
+                    <li key={i}>
+                      <Blanks text={x} />
+                      {caretAt === i && <span className="caret" />}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            s.writing && (
+              <p className="say">
+                <span className="caret" />
+              </p>
+            )
+          )}
+          {!s.writing && !s.error && (
+            <p className="say-meta">
+              {clock(s.at - props.startedAt)}
+              {s.ms !== null && <> · empezó a verse {(s.ms / 1000).toFixed(1).replace('.', ',')} s después de pulsar</>} · {s.model}
+            </p>
           )}
         </>
-      ) : (
-        <p className="say-empty">Cuando te pregunten algo, aquí aparece qué responder.</p>
       )}
     </div>
   );
@@ -315,6 +391,7 @@ function KeyCard(props: {
   steps: ReactNode[];
   save: (key: string) => Promise<KeyResult>;
   skip?: () => void;
+  skipLabel?: string;
 }) {
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -360,7 +437,7 @@ function KeyCard(props: {
       {msg ? <p className="fine err">{msg}</p> : <p className="fine">Queda cifrada en este computador.</p>}
       {props.skip && (
         <button className="textlink" onClick={props.skip}>
-          Ahora no: solo transcribir
+          {props.skipLabel ?? 'Ahora no: solo transcribir'}
         </button>
       )}
     </div>
@@ -382,15 +459,12 @@ function Settings({ state, editFirst, close }: { state: OverlayState; editFirst:
       : state.problem
         ? { ok: false, text: 'Con problemas' }
         : { ok: true, text: 'Conectado' };
-  const claude = !state.answers
-    ? { ok: false, text: 'Apagadas' }
-    : state.brain === 'ready'
+  const claude =
+    state.brain === 'ready'
       ? state.brainProblem
         ? { ok: false, text: 'Con problemas' }
         : { ok: true, text: 'Conectado' }
-      : state.brain === 'needs-key'
-        ? { ok: false, text: 'Falta la clave' }
-        : { ok: false, text: 'Ahora no' };
+      : { ok: false, text: 'Falta la clave' };
   const done = (k: KeyName) => (setEditing(null), setChanged(k));
   const change = (k: KeyName, has: boolean) =>
     editing !== k && (
@@ -434,21 +508,9 @@ function Settings({ state, editFirst, close }: { state: OverlayState; editFirst:
             <div className="t1">Claude Haiku 5.5</div>
             <div className="t2">Anthropic</div>
           </div>
-          {state.brain === 'skipped' && state.answers ? (
-            <button
-              className="btn outline sm"
-              onClick={() => {
-                api.setAnswers(true);
-                close();
-              }}
-            >
-              Conectar
-            </button>
-          ) : (
-            <State {...claude} />
-          )}
+          <State {...claude} />
         </div>
-        {state.brain !== 'skipped' && change('anthropic', state.brain === 'ready')}
+        {change('anthropic', state.brain === 'ready')}
         {editing === 'anthropic' && (
           <KeyEditor
             placeholder="sk-ant-…"
@@ -487,6 +549,14 @@ function Settings({ state, editFirst, close }: { state: OverlayState; editFirst:
           </span>
         </div>
         <div className="kbd-row">
+          Sugerir qué decir
+          <span>
+            <kbd>Ctrl</kbd>
+            <kbd>Alt</kbd>
+            <kbd>Enter</kbd>
+          </span>
+        </div>
+        <div className="kbd-row">
           Pausar o seguir escuchando
           <span>
             <kbd>Ctrl</kbd>
@@ -502,7 +572,11 @@ function Settings({ state, editFirst, close }: { state: OverlayState; editFirst:
           <State ok text="Siempre" />
         </div>
         <div className="kbd-row">
-          En pausa no se envía nada
+          A Claude solo va texto cuando pulsas Sugerir
+          <State ok text="Siempre" />
+        </div>
+        <div className="kbd-row">
+          En pausa no se escucha ni se transcribe
           <State ok text="Siempre" />
         </div>
       </div>
@@ -608,6 +682,27 @@ function Dots() {
   );
 }
 
+function SparkIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M6 .8 7.2 4.8 11.2 6 7.2 7.2 6 11.2 4.8 7.2.8 6l4-1.2Z" fill="currentColor" />
+    </svg>
+  );
+}
+function PrevIcon() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+      <path d="M6.5 2 3.5 5l3 3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+function NextIcon() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+      <path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 function PauseIcon() {
   return (
     <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">

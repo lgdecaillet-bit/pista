@@ -12,7 +12,7 @@ const api: OverlayApi = {
   resize: (h) => ipcRenderer.send('overlay:resize', h),
   openKeys: () => ipcRenderer.send('overlay:open-keys'),
   openBrainKeys: () => ipcRenderer.send('overlay:open-brain-keys'),
-  setAnswers: (on) => ipcRenderer.send('overlay:set-answers', on),
+  suggest: () => ipcRenderer.send('overlay:suggest'),
   copy: (text) => ipcRenderer.send('overlay:copy', text),
   showWelcome: () => ipcRenderer.send('overlay:show-welcome'),
 };

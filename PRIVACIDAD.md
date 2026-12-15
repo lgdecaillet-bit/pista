@@ -13,7 +13,7 @@ Pista solo se comunica con dos servicios, y siempre con las claves que pegas en 
 | Qué se envía | A quién | Cuándo |
 |---|---|---|
 | El audio de cada frase que se dice en la reunión: tu micrófono («Yo») y el sonido del computador («Ellos») | [Groq](https://groq.com/privacy-policy/), para pasarlo a texto | Mientras Pista escucha. En pausa no se envía nada |
-| Lo último que se dijo en la reunión, ya en texto (hasta unos 6.000 caracteres) | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude escriba qué responder | Cuando la otra persona termina de hablar, si el interruptor **Respuestas** está prendido y conectaste Claude |
+| Lo último que se dijo en la reunión, ya en texto (hasta unos 6.000 caracteres) | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude escriba qué responder | Solo cuando pulsas **Sugerir** (o <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>), si conectaste Claude |
 | Pedidos vacíos, sin audio ni texto de la reunión, para mantener abierta la conexión | Groq y Anthropic | Mientras Pista escucha. Solo sirven para que la respuesta llegue más rápido |
 
 Lo que Groq y Anthropic hacen con esos datos lo deciden sus propias políticas, enlazadas en la tabla.
@@ -29,9 +29,9 @@ Pista no guarda grabaciones ni transcripciones de las reuniones. Lo que se ve en
 
 ## Cómo apagarlo
 
-- **Pausa** (<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd>, o clic derecho en el ícono junto al reloj): deja de enviar
-  todo.
-- **Respuestas** apagado: deja de enviar texto a Anthropic. La transcripción sigue.
+- **Pausa** (<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd>, o clic derecho en el ícono junto al reloj): deja de escuchar
+  y de enviar audio. A Anthropic solo va texto si pulsas **Sugerir**.
+- Si no pulsas **Sugerir**, no se envía nada a Anthropic: la transcripción sigue igual.
 - **Salir de Pista** (en el ícono junto al reloj): cierra la app.
 - Para borrar tus claves, borra la carpeta `%APPDATA%\pista`. Los pasos para desinstalar están en el
   [README](README.md#desinstalar).
@@ -59,10 +59,10 @@ Pista runs on your computer. Plogy operates no server for it and receives no aud
 - **Audio** of each spoken phrase (your microphone and the computer's sound) goes to [Groq](https://groq.com/privacy-policy/)
   for transcription, with your own Groq key, only while Pista is listening (not paused).
 - **The latest part of the meeting transcript** (up to about 6,000 characters) goes to
-  [Anthropic](https://www.anthropic.com/legal/privacy) so Claude can suggest a reply, with your own key, only when the
-  **Respuestas** switch is on.
+  [Anthropic](https://www.anthropic.com/legal/privacy) so Claude can suggest a reply, with your own key, only when you
+  press **Sugerir** (Ctrl+Alt+Enter).
 - **Empty keep-alive requests**, with no meeting content, go to Groq and Anthropic while listening.
 - No ads, no analytics, no crash reports. Recordings and transcripts are not saved to disk.
 - Stored locally: your API keys, encrypted by Windows for your user account, and a "welcome seen" flag, in `%APPDATA%\pista`.
-- Turn it off with Pause (Ctrl+Alt+M), the Respuestas switch, or by quitting the app. Delete `%APPDATA%\pista` to erase
+- Turn it off with Pause (Ctrl+Alt+M) or by quitting the app. Nothing goes to Anthropic unless you press Sugerir. Delete `%APPDATA%\pista` to erase
   your keys.

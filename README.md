@@ -68,7 +68,7 @@ unos cinco minutos.
 | Clave | Para qué | Cuánto cuesta |
 |---|---|---|
 | **Groq** | Pasa la voz a texto | Gratis y sin tarjeta |
-| **Claude**, de Anthropic | Escribe qué responder | Se paga por uso. En nuestras pruebas, una hora de reunión costó menos de medio dólar |
+| **Claude**, de Anthropic | Escribe qué responder cuando pulsas **Sugerir** | Se paga por uso: cada sugerencia cuesta menos de un centavo de dólar |
 
 Sin la clave de Claude, Pista igual transcribe.
 
@@ -78,9 +78,12 @@ el texto, directo a Claude.
 ## Usar
 
 - <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>H</kbd> muestra u oculta la ventanita.
-- <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> pausa o sigue escuchando. En pausa no se envía nada.
+- **Sugerir** (el botón naranja de la barra, o <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>): cuando te pregunten algo,
+  Pista lee lo último de la reunión y te muestra qué te preguntaron y qué decir. Solo sugiere cuando lo pides. Con ‹ ›
+  vuelves a las sugerencias anteriores.
+- <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> pausa o sigue escuchando. En pausa no se escucha ni se transcribe; si pulsas
+  Sugerir, usa lo que ya se oyó.
 - Para mover la ventanita, arrastra su barra. La esfera abre los ajustes, donde también cambias tus claves.
-- El interruptor **Respuestas** prende o apaga las sugerencias. La transcripción sigue igual.
 - Pista queda abierta en segundo plano, con su ícono junto al reloj (si no lo ves, está bajo la flecha <kbd>^</kbd>). Un
   clic muestra u oculta la ventanita. Con clic derecho la pausas, eliges si abre al iniciar Windows o la cierras. Cuando
   abre con Windows, empieza oculta y en pausa.
