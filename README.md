@@ -23,13 +23,16 @@ Pista se queda a un costado de la pantalla mientras hablas por Meet, Zoom, Teams
    computador es «Ellos».
 2. **Transcribe la llamada** en vivo.
 3. **Te muestra qué decir** cuando pulsas **Sugerir**: una frase para decir en voz alta y hasta dos preguntas de apoyo.
-   Si falta un dato que solo tú sabes, como un precio, deja un hueco para que lo completes.
-4. **Toma notas**: las tuyas, en un cuaderno que Pista tiene en cuenta al sugerir, y, si lo prendes, las de un
+   Si falta un dato que solo tú sabes, como un precio, deja un hueco para que lo completes. Si lo escribiste en tu
+   **Perfil**, usa el tuyo.
+4. **Sabe quién eres y a qué vas**: en el **Perfil** escribes qué ofreces, tus precios y tus reglas, y agregas PDF o
+   Word que Claude resume una vez. Al pulsar ▶ anotas el objetivo de la reunión, si quieres.
+5. **Toma notas**: las tuyas, en un cuaderno que Pista tiene en cuenta al sugerir, y, si lo prendes, las de un
    anotador IA que ordena la reunión en situación, dolores, datos, hipótesis, lo que falta confirmar y los próximos pasos.
-5. **Guarda cada reunión en tu computador**, con su transcripción, sus sugerencias y sus notas. No se sube a ningún lado.
-6. **Arma el brief** de una reunión que terminó, si lo pides con **Generar brief** en la Central: un resumen sencillo
+6. **Guarda cada reunión en tu computador**, con su transcripción, sus sugerencias y sus notas. No se sube a ningún lado.
+7. **Arma el brief** de una reunión que terminó, si lo pides con **Generar brief** en la Central: un resumen sencillo
    con los puntos clave, las decisiones, los compromisos de cada quien y las preguntas que quedaron abiertas, listo para
-   copiar y pegar.
+   copiar y pegar, o para guardar como PDF con tu logo, tus colores y tu letra.
 
 Su ventanita no aparece cuando compartes pantalla ni en las grabaciones. Solo tú la ves.
 
@@ -75,7 +78,7 @@ unos cinco minutos.
 | Clave | Para qué | Cuánto cuesta |
 |---|---|---|
 | **Groq** | Pasa la voz a texto | Gratis y sin tarjeta |
-| **Claude**, de Anthropic | Escribe qué responder cuando pulsas **Sugerir**, las notas del anotador IA si lo prendes y el brief cuando lo pides | Se paga por uso: cada sugerencia y cada brief cuestan menos de un centavo de dólar, y el anotador, unos centavos por hora de reunión |
+| **Claude**, de Anthropic | Escribe qué responder cuando pulsas **Sugerir**, las notas del anotador IA si lo prendes, el brief cuando lo pides y el resumen de un documento del Perfil cuando pulsas **Resumir** | Se paga por uso: cada sugerencia, cada brief y cada resumen cuestan menos de un centavo de dólar, y el anotador, unos centavos por hora de reunión |
 
 Sin la clave de Claude, Pista igual transcribe.
 
@@ -85,7 +88,8 @@ el texto, directo a Claude.
 ## Usar
 
 - Pista abre **sin reunión y sin escuchar**. Cuando empiece la llamada, pulsa **▶** (o <kbd>Ctrl</kbd> <kbd>Alt</kbd>
-  <kbd>M</kbd>). Al final pulsa **Terminar**, abajo en la ventanita, y confírmalo: la reunión queda guardada. Si sales de
+  <kbd>M</kbd>): Pista te pregunta qué quieres lograr. Escríbelo y pulsa **Empezar** (o <kbd>Enter</kbd>), o
+  **Empezar sin objetivo**. El objetivo se cambia durante la reunión, arriba en **En vivo**. Al final pulsa **Terminar**, abajo en la ventanita, y confírmalo: la reunión queda guardada. Si sales de
   Pista con la reunión abierta, se termina y se guarda sola.
 - <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>H</kbd> muestra u oculta la ventanita.
 - **Sugerir** (el botón naranja de la barra, o <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>): cuando te pregunten algo,
@@ -100,12 +104,19 @@ el texto, directo a Claude.
     Cuando anota algo nuevo, la pestaña muestra un punto.
 - Con la reunión en curso, ▶ y <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>M</kbd> pausan o siguen. La pausa no termina la
   reunión. En pausa no se escucha ni se transcribe; si pulsas Sugerir, usa lo que ya se oyó.
-- Para mover la ventanita, arrastra su barra. La esfera abre los ajustes al lado, con dos partes:
+- Para mover la ventanita, arrastra su barra. La esfera abre los ajustes al lado, con tres partes:
   - **Central**: tus reuniones guardadas. Buscas en títulos, invitados y transcripciones, y abres una para ver su
     brief, su transcripción, tus notas, las de Pista y las sugerencias. En la pestaña **Brief**, **Generar brief** le pide
-    a Claude un resumen de la reunión; **Copiar brief** lo deja listo para pegar y **Regenerar** arma otro en su lugar.
-    Ahí también le cambias el título, le agregas invitados, la
+    a Claude un resumen de la reunión; **Copiar brief** lo deja listo para pegar, **Exportar PDF** lo guarda como una
+    hoja en tu carpeta Descargas (con tu marca, si la pusiste) y **Regenerar** arma otro en su lugar. Ahí también le cambias el título y el objetivo, le agregas invitados, la
     exportas a un archivo `.md` en tu carpeta Descargas o la borras. La reunión en curso sale arriba.
+  - **Perfil**: quién eres, para que Pista sugiera con tus datos. En **Tú** eliges si lo usas para el trabajo o para tu
+    vida personal, y escribes tu nombre, qué ofreces, tus clientes, el tono y lo que Pista debe saber. En
+    **Documentos** sueltas un PDF, un Word o un texto: un texto corto va tal cual; lo demás se usa cuando pulsas
+    **Resumir** y Claude lo resume (el resumen se puede corregir). Todo es opcional, y va a Claude solo dentro de
+    Sugerir, el anotador y el brief. En **Marca** subes tu logo (PNG o SVG, hasta 2 MB), eliges dos colores y una
+    letra, y ves cómo queda la hoja del brief. La marca se usa solo en esa hoja y en el PDF: nunca va a Claude. Si un
+    color se lee mal sobre blanco, Pista usa uno más oscuro del mismo tono.
   - **Conexiones**: tus claves de Groq y de Claude, los atajos y la privacidad.
 
   <kbd>Esc</kbd> o **Cerrar** los cierra. Como la ventanita, no salen cuando compartes pantalla. Al terminar una reunión,
@@ -139,6 +150,15 @@ npm start
   frases grabadas. Las voces no se suben al repo.
 - `npm run test:audio`: corre la app con esa conversación, sin llamada real, y deja `test/fixtures/resultado.json`.
 - Con `--brief`, la prueba con audio también pide el brief al terminar y lo deja en el resultado.
+- `--perfil=archivo.json` le da a la prueba con audio un perfil de ejemplo (no toca el tuyo) y `--objetivo="…"`, el
+  objetivo de la reunión.
+- `--exportar-pdf`, junto con `--brief`, también guarda el brief en PDF al terminar y deja su archivo, su peso y sus
+  páginas en el resultado. `--logo=archivo.png` (o `.svg`) le agrega un logo al perfil de ejemplo.
+- `--pdf-de-prueba=carpeta` arma solo el PDF del último brief guardado en `carpeta/pista-prueba.db` (una copia, sin
+  audio ni claves), con el `--perfil` y el `--logo` que le pases, y deja `carpeta/resultado-pdf.json`.
+- `test/sim/brief.sim.ts` pide el brief a Claude de verdad sobre un resultado guardado y revisa que el título y el
+  resumen no traigan datos del perfil que no se dijeron (cómo correrlo está al inicio del archivo; gasta menos de un
+  centavo por vuelta).
 - `--bienvenida` vuelve a mostrar la bienvenida. `--capturable` (solo en desarrollo) deja que las capturas de
   pantalla vean la ventanita.
 
@@ -150,8 +170,11 @@ descarga apunta siempre a la última.
 
 Pista no tiene servidor propio. El audio va a Groq y el texto a Claude, con tus claves, y sin reunión o en pausa no se
 envía nada. A Claude va texto solo cuando pulsas Sugerir y, si prendiste el anotador IA, cada cierto tiempo durante la
-reunión, y cuando pulsas Generar brief en la Central. Las reuniones, sus notas y sus briefs se guardan solo en tu computador, en `%APPDATA%\pista\pista.db`, y cada una se borra
-desde la Central.
+reunión, cuando pulsas Generar brief en la Central y cuando pulsas Resumir en un documento del Perfil. Tu Perfil y el
+objetivo van solo dentro de esos pedidos. Las reuniones, sus notas y sus briefs se guardan solo en tu computador, en
+`%APPDATA%\pista\pista.db`, y cada una se borra desde la Central; el Perfil, en `%APPDATA%\pista\perfil.json` y la
+carpeta `perfil`, y se borra con **Borrar mi perfil**. La marca de tus briefs (logo, colores y letra) se queda en tu
+computador y no se envía; **Exportar PDF** guarda la hoja en Descargas sin enviarla.
 Todo el detalle está en la [política de privacidad](PRIVACIDAD.md).
 
 ## Licencia

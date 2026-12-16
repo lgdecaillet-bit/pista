@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyNotes, formatNotes, type Notes } from '../shared/notes';
-import { Notetaker, type NoteLine } from './notetaker';
+import { EMPTY_PROFILE } from '../shared/profile';
+import { Notetaker, notesSystemPrompt, type NoteLine } from './notetaker';
 import { BrainError, type Brain, type BrainRequest, type Usage } from './provider';
 
 interface Call {
@@ -65,6 +66,28 @@ function setup(o: { on?: boolean } = {}) {
 const S1 = '## Situación\n- Distribuidora que crece rápido.\n## Dolores\n- Atrasos en las entregas.\n## Datos\n- 180 pedidos al día.\n## Hipótesis\n## Por confirmar\n## Próximos pasos';
 
 describe('Notetaker', () => {
+  it('lleva el perfil y el objetivo en cada pasada, y el objetivo nuevo desde la siguiente', async () => {
+    const { nt, calls, say } = setup();
+    const profile = { ...EMPTY_PROFILE, name: 'Ana Rojas', offer: 'Diagnóstico de bodega.' };
+    nt.start(1, undefined, { profile, goal: 'Entender los atrasos' });
+    say(12);
+    expect(calls[0].req.system).toContain('Perfil de «Yo»');
+    expect(calls[0].req.system).toContain('Lo que «Yo» quiere lograr en esta reunión: Entender los atrasos');
+    expect(calls[0].req.system).toContain('en las notas va solo lo que se dijo');
+    await calls[0].answer(S1);
+    nt.setContext({ profile, goal: 'Acordar la visita' });
+    say(12);
+    expect(calls[1].req.system).toContain('Acordar la visita');
+    expect(calls[1].req.system).not.toContain('Entender los atrasos');
+  });
+
+  it('sin perfil ni objetivo, las reglas de siempre; con «Personal», sin la consultoría', () => {
+    expect(notesSystemPrompt({ profile: EMPTY_PROFILE, goal: ' ' })).toBe(notesSystemPrompt());
+    expect(notesSystemPrompt()).toContain('consultoría');
+    const personal = notesSystemPrompt({ profile: { ...EMPTY_PROFILE, use: 'personal', name: 'Ana' } });
+    expect(personal).not.toContain('consultoría');
+    expect(personal).toContain('vida personal');
+  });
   it('a los 90 s llama solo si hay frases nuevas', async () => {
     const { nt, calls, say, at } = setup();
     nt.start(1);

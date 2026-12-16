@@ -12,6 +12,7 @@ src/renderer/public/models/
 src/renderer/public/ort/
 test/fixtures/*.wav
 test/fixtures/resultado.json
+test/fixtures/resultado-pdf.json
 test/fixtures/*.db
 test/fixtures/*.db-*
 test/fixtures/descargas/

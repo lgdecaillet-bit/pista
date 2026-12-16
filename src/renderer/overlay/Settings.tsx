@@ -1,10 +1,12 @@
-// What the sphere opens (entries 82 and 84): the settings, beside the column, with a menu of modules on the left,
-// Central | Conexiones, as in the mockup pista-v2.html (.settings / .s-nav). They stay in the invisible overlay: the
+// What the sphere opens (entries 82, 84 and 119): the settings, beside the column, with a menu of modules on the left,
+// Central | Perfil | Conexiones, as in the mockups pista-v2.html and pista-v3.html (.settings / .s-nav). Modos comes
+// in 10c. They stay in the invisible overlay: the
 // window widens while they are open and goes back to its width when they close.
 import { useEffect, useMemo, useState } from 'react';
 import type { KeyName, MeetingSummary, OverlayState, SettingsModule } from '../../shared/ipc';
 import { Central } from './Central';
 import { Conexiones } from './Conexiones';
+import { Perfil } from './Perfil';
 import { api } from './ui';
 
 export interface SettingsTarget {
@@ -23,6 +25,8 @@ export function Settings(props: {
   connectClaude: () => void;
   now: number;
   tick: number;
+  /** Goes up when the profile changed (a summary arrived): Perfil reads again. */
+  profileTick: number;
   target: SettingsTarget | null;
   height: number;
 }) {
@@ -38,6 +42,8 @@ export function Settings(props: {
   const t = props.target;
   const openMeeting = useMemo(() => (t?.meetingId !== undefined ? { meetingId: t.meetingId, n: t.n } : null), [t]);
   const editKey = useMemo(() => (t?.key ? { key: t.key, n: t.n } : null), [t]);
+  // «Perfil › Marca» from the sheet of the Central (Phase 10b): Perfil opens on that tab.
+  const [brandAsked, setBrandAsked] = useState(0);
   return (
     <aside className="settings glass" aria-label="Ajustes" style={{ height: props.height }}>
       <nav className="s-nav" role="tablist" aria-label="Módulos de los ajustes" aria-orientation="vertical">
@@ -48,6 +54,7 @@ export function Settings(props: {
         {(
           [
             ['central', 'Central'],
+            ['perfil', 'Perfil'],
             ['conexiones', 'Conexiones'],
           ] as const
         ).map(([id, name]) => (
@@ -70,7 +77,11 @@ export function Settings(props: {
             target={openMeeting}
             liveId={props.state.meeting?.id ?? null}
             connectClaude={props.connectClaude}
+            profileTick={props.profileTick}
+            openBrand={() => (setBrandAsked((n) => n + 1), props.setModule('perfil'))}
           />
+        ) : module === 'perfil' ? (
+          <Perfil tick={props.profileTick} connectClaude={props.connectClaude} brandAsked={brandAsked} />
         ) : (
           <Conexiones state={props.state} editFirst={editKey} />
         )}

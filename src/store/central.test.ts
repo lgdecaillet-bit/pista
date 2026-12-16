@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   briefInput,
+  cleanGoal,
   cleanGuests,
   cleanTitle,
   deleteMeeting,
@@ -12,6 +13,7 @@ import {
   listMeetings,
   meetingDetail,
   meetingMarkdown,
+  saveExport,
   searchMeetings,
   updateMeeting,
 } from './central';
@@ -149,6 +151,31 @@ describe('Central: renombrar y cambiar los invitados', () => {
     expect(cleanTitle('x'.repeat(200))).toHaveLength(120);
     expect(cleanGuests(Array.from({ length: 40 }, (_, i) => `Invitado ${i}`))).toHaveLength(30);
     expect(cleanGuests(['y'.repeat(100)])[0]).toHaveLength(80);
+  });
+});
+
+describe('Central: el objetivo (Fase 10a)', () => {
+  it('se guarda con la reunión, no cuenta como nota, y va al detalle, al brief y al .md', () => {
+    const { a, b } = seed();
+    expect(meetingDetail(store, a, b)?.goal).toBe('');
+    store.setNote(a, 'objetivo', 'Entender dónde se atrasan las entregas', T0);
+    expect(store.counts(a).notes).toBe(2);
+    expect(listMeetings(store, b).find((m) => m.id === a)?.notes).toBe(2);
+    expect(meetingDetail(store, a, b)?.goal).toBe('Entender dónde se atrasan las entregas');
+    const r = briefInput(store, a, b);
+    expect(r.ok && r.input.goal).toBe('Entender dónde se atrasan las entregas');
+    expect(meetingMarkdown(store, a)).toContain('- **Objetivo:** Entender dónde se atrasan las entregas');
+    expect(meetingMarkdown(store, b)).not.toContain('Objetivo');
+  });
+
+  it('se cambia desde la Central, en una línea y con tope; vacío es «sin objetivo»', () => {
+    const { a } = seed();
+    expect(updateMeeting(store, a, { goal: '  Cerrar\n la visita  ' })).toEqual({ ok: true });
+    expect(store.note(a, 'objetivo')).toBe('Cerrar la visita');
+    updateMeeting(store, a, { goal: '' });
+    expect(meetingDetail(store, a, null)?.goal).toBe('');
+    expect(cleanGoal('x'.repeat(400))).toHaveLength(300);
+    expect(cleanGoal(7)).toBe('');
   });
 });
 
@@ -338,5 +365,22 @@ describe('Central: exportar a .md', () => {
     expect(fs.readFileSync(first.file, 'utf8')).toBe(meetingMarkdown(store, a));
     expect(exportMeeting(store, 999, out).ok).toBe(false);
     expect(exportName('¡¡¡', T0)).toBe('2026-12-15-reunion.md');
+  });
+});
+
+describe('Central: el PDF va junto al .md (Fase 10b)', () => {
+  it('lleva el nombre del .md con «.pdf» y nunca pisa otro archivo', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pista-pdf-'));
+    try {
+      const base = exportName('Propuesta a Distribuidora del Sur', new Date(2026, 11, 14, 15, 0).getTime()).replace(/\.md$/, '');
+      const pdf = new Uint8Array(Buffer.from('%PDF-1.4 de prueba'));
+      const a = saveExport(dir, base, 'pdf', pdf);
+      const b = saveExport(dir, base, 'pdf', pdf);
+      expect(a).toMatchObject({ ok: true, name: '2026-12-14-propuesta-a-distribuidora-del-sur.pdf' });
+      expect(b).toMatchObject({ ok: true, name: '2026-12-14-propuesta-a-distribuidora-del-sur-2.pdf' });
+      expect(fs.readFileSync(path.join(dir, '2026-12-14-propuesta-a-distribuidora-del-sur.pdf'), 'latin1')).toBe('%PDF-1.4 de prueba');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

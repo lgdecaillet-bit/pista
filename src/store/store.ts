@@ -46,7 +46,9 @@ export interface StoredSuggestion {
   model: string | null;
 }
 
-export type NoteKind = 'mias' | 'ia';
+/** «Mis notas», «Notas de Pista» and, since Phase 10a, the goal of the meeting (entry 116): one more kind, so no
+ *  migration. The goal is not a note for the counts. */
+export type NoteKind = 'mias' | 'ia' | 'objetivo';
 export type DocumentKind = 'brief';
 
 export interface StoredDocument {
@@ -252,7 +254,7 @@ export class Store {
         `SELECT m.*,
            (SELECT count(*) FROM lines l WHERE l.meeting_id = m.id) AS n_lines,
            (SELECT count(*) FROM suggestions s WHERE s.meeting_id = m.id) AS n_suggestions,
-           (SELECT count(*) FROM notes n WHERE n.meeting_id = m.id AND trim(n.body) <> '') AS n_notes
+           (SELECT count(*) FROM notes n WHERE n.meeting_id = m.id AND n.kind IN ('mias', 'ia') AND trim(n.body) <> '') AS n_notes
          FROM meetings m ORDER BY m.started_at DESC, m.id DESC`,
       )
       .all() as Row[];
@@ -262,7 +264,7 @@ export class Store {
   counts(id: number): MeetingCounts {
     const n = (table: string) =>
       Number((this.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE meeting_id = ?`).get(id) as Row).n);
-    const notes = Number((this.db.prepare("SELECT count(*) AS n FROM notes WHERE meeting_id = ? AND trim(body) <> ''").get(id) as Row).n);
+    const notes = Number((this.db.prepare("SELECT count(*) AS n FROM notes WHERE meeting_id = ? AND kind IN ('mias', 'ia') AND trim(body) <> ''").get(id) as Row).n);
     return { lines: n('lines'), suggestions: n('suggestions'), notes };
   }
 

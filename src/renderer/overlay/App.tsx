@@ -1,8 +1,9 @@
 // The overlay, on the design of the approved mockups (entries 61, 62 and 89 of the bitácora): a bar with the sphere,
 // the tabs En vivo | Notas, the clock, «Sugerir», ▶/Pause and Hide. En vivo has the suggestion card and the
 // transcript; Notas has «Mis notas» and «Notas de Pista» (Phase 7, entry 82). The sphere opens the settings beside the
-// column, with two modules, Central and Conexiones (Phase 8, Settings.tsx). «Sugerir» asks only when pressed (entry
-// 80). Pista opens with no meeting: ▶ starts it and «Terminar», at the foot, ends it after asking (entry 81).
+// column, with the modules Central, Perfil and Conexiones (Phases 8 and 10a, Settings.tsx). «Sugerir» asks only when
+// pressed (entry 80). Pista opens with no meeting: ▶ shows the card «¿Qué quieres lograr?» (entry 116), which starts
+// it, and «Terminar», at the foot, ends it after asking (entry 81).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { clock, hhmm, minutes } from '../../shared/format';
 import type { KeyName, KeyResult, Line, OverlayState, SavedMeeting, SettingsModule, Speaker, Suggestion } from '../../shared/ipc';
@@ -69,6 +70,15 @@ export function App() {
   /** The points that just arrived, to mark them. */
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const aiRef = useRef('');
+  /** The card «¿Qué quieres lograr?» is open (Phase 10a), with what is written in it. */
+  const [asking, setAsking] = useState(false);
+  const [goalDraft, setGoalDraft] = useState('');
+  const askingRef = useRef(false);
+  askingRef.current = asking;
+  const goalRef = useRef('');
+  goalRef.current = goalDraft;
+  /** Goes up when main says the profile changed: Perfil reads again. */
+  const [profileTick, setProfileTick] = useState(0);
 
   const nTarget = useRef(0);
   /** Opens the settings: on the module asked for (a meeting is in the Central, a key in Conexiones), or on the last one
@@ -92,6 +102,15 @@ export function App() {
         stateRef.current = e.state;
         setState(e.state);
       } else if (e.type === 'central-changed') setTick((t) => t + 1);
+      else if (e.type === 'profile-changed') setProfileTick((t) => t + 1);
+      else if (e.type === 'ask-goal') {
+        // Ctrl+Alt+M with the card already open starts the meeting with what is written.
+        if (askingRef.current) api.startMeeting(goalRef.current);
+        else {
+          setTab('live');
+          setAsking(true);
+        }
+      }
       else if (e.type === 'open-settings') openSettings(e);
       else if (e.type === 'close-settings') setSettings(false);
       else if (e.type === 'my-notes') setMyNotes(e.text);
@@ -136,7 +155,7 @@ export function App() {
     });
     api.ready();
     const t = setInterval(() => setNow(Date.now()), 1000);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (setSettings(false), setConfirmEnd(false));
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (setSettings(false), setConfirmEnd(false), setAsking(false));
     window.addEventListener('keydown', esc);
     return () => (clearInterval(t), window.removeEventListener('keydown', esc));
   }, []);
@@ -172,8 +191,17 @@ export function App() {
   // The confirmation only makes sense while there is a meeting to end.
   useEffect(() => {
     if (!meeting) setConfirmEnd(false);
-    else setNeedMeeting(false);
+    else {
+      setNeedMeeting(false);
+      setAsking(false);
+      setGoalDraft('');
+    }
   }, [meeting]);
+  /** ▶ with no meeting: the card first. */
+  const ask = () => {
+    setTab('live');
+    setAsking(true);
+  };
 
   const live = !!meeting && !state.paused && !state.needsKey;
   const status = state.needsKey ? 'Falta la clave' : !meeting ? 'Sin reunión' : state.paused ? 'En pausa' : 'Escuchando';
@@ -230,7 +258,7 @@ export function App() {
           <SparkIcon />
           Sugerir
         </button>
-        <PlayButton meeting={!!meeting} paused={state.paused} disabled={state.ending} />
+        <PlayButton meeting={!!meeting} paused={state.paused} disabled={state.ending} ask={ask} />
         <button className="icon-btn ghost" aria-label="Ocultar" title="Ocultar · Ctrl Alt H" onClick={() => api.hide()}>
           <HideIcon />
         </button>
@@ -271,7 +299,8 @@ export function App() {
                 <b>{state.storeProblem}</b>
               </p>
             )}
-            {!meeting && state.saved && <SavedCard m={state.saved} open={() => openSettings({ meetingId: state.saved!.id })} />}
+            {meeting && !state.needsKey && <GoalStrip goal={meeting.goal} />}
+            {!meeting && !asking && state.saved && <SavedCard m={state.saved} open={() => openSettings({ meetingId: state.saved!.id })} />}
             {!meeting && needMeeting && (
               <p className="notice">
                 <b>Primero empieza la reunión con ▶.</b> Sin reunión, Pista no escucha y no tiene qué leer.
@@ -331,9 +360,11 @@ export function App() {
                 </p>
               )
             )}
-            {!meeting ? (
+            {!meeting && asking ? (
+              <GoalCard value={goalDraft} set={setGoalDraft} start={(goal) => api.startMeeting(goal)} back={() => setAsking(false)} />
+            ) : !meeting ? (
               <div className="idle">
-                <button className="big-play" aria-label="Empezar reunión" title="Empezar reunión · Ctrl Alt M" onClick={() => api.togglePause()}>
+                <button className="big-play" aria-label="Empezar reunión" title="Empezar reunión · Ctrl Alt M" onClick={ask}>
                   <PlayIcon size={18} />
                 </button>
                 <b>Pulsa ▶ cuando empiece la reunión</b>
@@ -435,6 +466,7 @@ export function App() {
         connectClaude={() => openSettings({ key: 'anthropic' })}
         now={now}
         tick={tick}
+        profileTick={profileTick}
         target={target}
         height={settingsHeight()}
       />
@@ -444,7 +476,7 @@ export function App() {
 }
 
 /** ▶ with no meeting (starts it, orange), Pause during the meeting, ▶ again while paused (entry 81). */
-function PlayButton({ meeting, paused, disabled }: { meeting: boolean; paused: boolean; disabled: boolean }) {
+function PlayButton({ meeting, paused, disabled, ask }: { meeting: boolean; paused: boolean; disabled: boolean; ask: () => void }) {
   const label = !meeting ? 'Empezar reunión' : paused ? 'Seguir' : 'Pausar';
   return (
     <button
@@ -453,10 +485,92 @@ function PlayButton({ meeting, paused, disabled }: { meeting: boolean; paused: b
       aria-label={label}
       title={label + ' · Ctrl Alt M'}
       disabled={disabled}
-      onClick={() => api.togglePause()}
+      onClick={() => (meeting ? api.togglePause() : ask())}
     >
       {!meeting || paused ? <PlayIcon /> : <PauseIcon />}
     </button>
+  );
+}
+
+/** ▶ with no meeting (entry 116): what «Yo» wants to get out of it, before Pista starts to listen. Skippable: Enter or
+ *  «Empezar» start, «Empezar sin objetivo» starts without one, Esc goes back. */
+function GoalCard(props: { value: string; set: (v: string) => void; start: (goal: string) => void; back: () => void }) {
+  return (
+    <div className="start">
+      <h3>¿Qué quieres lograr?</h3>
+      <p className="lead">Pista lo tiene en cuenta al sugerir, en las notas y en el brief.</p>
+      <textarea
+        className="goal"
+        rows={2}
+        aria-label="Objetivo de la reunión"
+        placeholder="Por ejemplo: entender dónde se atrasan las entregas y acordar una visita a bodega"
+        value={props.value}
+        maxLength={300}
+        autoFocus
+        spellCheck={false}
+        onChange={(e) => props.set(e.target.value.replace(/\n/g, ' '))}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.preventDefault(), props.start(props.value));
+          else if (e.key === 'Escape') (e.stopPropagation(), props.back());
+        }}
+      />
+      <div className="start-act">
+        <button className="btn orange" onClick={() => props.start(props.value)}>
+          <PlayIcon />
+          Empezar
+        </button>
+        <button className="textlink" onClick={() => props.start('')}>
+          Empezar sin objetivo
+        </button>
+        <span className="grow" />
+        <span className="fine keys">
+          <kbd>Enter</kbd> empieza · <kbd>Esc</kbd> vuelve
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** The goal during the meeting, with «Cambiar» (entry 116): the next Sugerir and the next pass of the note-taker use it. */
+function GoalStrip({ goal }: { goal: string }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(goal);
+  const ok = () => {
+    setEditing(false);
+    if (value.trim() !== goal) api.setGoal(value);
+  };
+  if (editing)
+    return (
+      <div className="goal-strip">
+        <span className="k">Objetivo</span>
+        <textarea
+          rows={1}
+          aria-label="Objetivo de la reunión"
+          placeholder="¿Qué quieres lograr?"
+          value={value}
+          maxLength={300}
+          autoFocus
+          spellCheck={false}
+          onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+          onChange={(e) => setValue(e.target.value.replace(/\s*\n\s*/g, ' '))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.preventDefault(), ok());
+            else if (e.key === 'Escape') (e.stopPropagation(), setEditing(false));
+          }}
+        />
+        <button className="mini" onClick={ok}>
+          Listo
+        </button>
+      </div>
+    );
+  return (
+    <div className="goal-strip">
+      <span className="k">Objetivo</span>
+      <span className={'v' + (goal ? '' : ' none')}>{goal || 'Sin objetivo'}</span>
+      <button className="mini" onClick={() => (setValue(goal), setEditing(true))}>
+        {goal ? 'Cambiar' : 'Agregar'}
+      </button>
+    </div>
   );
 }
 
@@ -688,6 +802,12 @@ function SuggestionCard(props: {
                 <span className="caret" />
               </p>
             )
+          )}
+          {!s.writing && !s.error && !!s.fromProfile?.length && (
+            <p className="from-profile">
+              <i />
+              Usó tu perfil: {s.fromProfile.join(' · ')}
+            </p>
           )}
           {!s.writing && !s.error && (
             <p className="say-meta">

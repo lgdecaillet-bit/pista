@@ -1,12 +1,16 @@
 // La Central (Phase 8, entry 82): the meetings kept on this computer, inside the settings of the invisible overlay, so
 // it does not show in a shared screen either. A list with a search (titles, guests and transcripts), and each meeting
 // with its title and guests to edit, its tabs (Brief, Transcripción, Notas, Sugerencias), export to .md and delete,
-// both confirmed here. The meeting in progress goes on top and follows the meeting live.
+// both confirmed here. The meeting in progress goes on top and follows the meeting live. The brief shows as a sheet
+// with the brand of Perfil › Marca, and «Exportar PDF» saves that sheet (Phase 10b).
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { briefMarkdown, NOTHING_SAID, parseBrief, participantOffers, SHEET_SECTIONS, sheetSection, titleOffer, type Brief } from '../../shared/brief';
+import { hasBrand } from '../../shared/brand';
+import { briefMarkdown, parseBrief, participantOffers, titleOffer, type Brief } from '../../shared/brief';
 import { clock, costLabel, DAYS, dayLabel, hhmm, modelName, MONTHS, span } from '../../shared/format';
 import type { MeetingDetail, MeetingSummary } from '../../shared/ipc';
 import { NOTE_SECTIONS, parseNotes } from '../../shared/notes';
+import { sheetModel } from '../../shared/sheet';
+import { Sheet, useBrand } from './Sheet';
 import { api, Blanks, Link, splitSuggestion, who } from './ui';
 
 type DetailTab = 'brief' | 'trans' | 'notas' | 'sugs';
@@ -37,6 +41,10 @@ export function Central(props: {
   liveId: number | null;
   /** «Conectar»: Conexiones › Claude, for the brief without a key. */
   connectClaude: () => void;
+  /** Goes up when the profile or the brand changed: the sheet reads them again (Phase 10b). */
+  profileTick: number;
+  /** Perfil › Marca, from the sheet with no brand. */
+  openBrand: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<MeetingSummary[] | null>(null);
@@ -69,6 +77,8 @@ export function Central(props: {
         tick={props.tick}
         liveId={props.liveId}
         connectClaude={props.connectClaude}
+        profileTick={props.profileTick}
+        openBrand={props.openBrand}
         back={() => setOpenId(null)}
         deleted={() => (setOpenId(null), say('Reunión borrada de este computador.'))}
       />
@@ -151,6 +161,8 @@ function MeetingView(props: {
   tick: number;
   liveId: number | null;
   connectClaude: () => void;
+  profileTick: number;
+  openBrand: () => void;
   back: () => void;
   deleted: () => void;
 }) {
@@ -188,7 +200,7 @@ function MeetingView(props: {
   if (!m) return <p className="empty-list">{m === undefined ? 'Abriendo…' : ''}</p>;
 
   const live = m.id === props.liveId;
-  const update = async (patch: { title?: string; guests?: string[] }) => {
+  const update = async (patch: { title?: string; guests?: string[]; goal?: string }) => {
     const r = await api.central.update(m.id, patch);
     if (!r.ok) setMsg({ text: r.message, warn: true });
     await load();
@@ -207,6 +219,14 @@ function MeetingView(props: {
     setBusy(false);
     setMsg(r.ok ? { text: `Guardada en Descargas: ${r.name}` } : { text: r.message, warn: true });
   };
+  // «Exportar PDF» (Phase 10b): the sheet as it is seen here, with the brand, to Downloads. Nothing is sent.
+  const exportPdf = async () => {
+    setBusy(true);
+    setMsg({ text: 'Armando el PDF…' });
+    const r = await api.central.exportPdf(m.id);
+    setBusy(false);
+    setMsg(r.ok ? { text: `Guardado en Descargas: ${r.name}` } : { text: r.message, warn: true });
+  };
   // «Generar brief» and «Regenerar» (entry 108): only now does the meeting go to Claude. It comes back with
   // central-changed; until then the tab says «Armando el brief…».
   const generate = async () => {
@@ -224,7 +244,8 @@ function MeetingView(props: {
       .filter(Boolean)
       .join(' · ');
     const guests = m.guests.length ? `\nInvitados: ${m.guests.join(', ')}` : '';
-    api.copy(briefMarkdown(brief, 2, { title: m.title, when: when + guests }) + '\n');
+    const goal = m.goal ? `\nObjetivo: ${m.goal}` : '';
+    api.copy(briefMarkdown(brief, 2, { title: m.title, when: when + guests + goal }) + '\n');
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
@@ -248,6 +269,7 @@ function MeetingView(props: {
         </span>
         {live && <span className="pill live">En curso</span>}
       </div>
+      <GoalEdit goal={m.goal} save={(goal) => update({ goal })} />
       <Guests guests={m.guests} save={(guests) => update({ guests })} />
       <div className="seg2 d-tabs" role="tablist" aria-label="Partes de la reunión">
         {tabs.map(([id, name]) => (
@@ -265,6 +287,8 @@ function MeetingView(props: {
           connect={props.connectClaude}
           addGuests={(names) => void update({ guests: [...m.guests, ...names] })}
           useTitle={(title) => void update({ title })}
+          profileTick={props.profileTick}
+          openBrand={props.openBrand}
         />
       ) : tab === 'trans' ? (
         m.transcript.length ? (
@@ -317,6 +341,9 @@ function MeetingView(props: {
             <button className="btn outline sm" data-act="regen" disabled={work.making || work.needsKey} onClick={() => void generate()}>
               Regenerar
             </button>
+            <button className="btn orange sm" data-act="export-pdf" disabled={busy} onClick={() => void exportPdf()}>
+              Exportar PDF
+            </button>
           </>
         )}
         {tab !== 'brief' && canGenerate && (
@@ -364,8 +391,8 @@ function MeetingView(props: {
 
 /**
  * The tab Brief (Phase 9, entry 108): nothing goes to Claude until «Generar brief» is pressed. Then «Armando el
- * brief…», and the brief as a white sheet with no brand (entry 89). Above it, what the brief offers and never does on
- * its own: the people named who are not guests yet, and a title.
+ * brief…», and the brief as a white sheet, with the brand of Perfil › Marca if there is one (Phase 10b). Above it, what
+ * the brief offers and never does on its own: the people named who are not guests yet, and a title.
  */
 function BriefTab(props: {
   m: MeetingDetail;
@@ -375,10 +402,13 @@ function BriefTab(props: {
   connect: () => void;
   addGuests: (names: string[]) => void;
   useTitle: (title: string) => void;
+  profileTick: number;
+  openBrand: () => void;
 }) {
   const { m, live, brief } = props;
   const work = m.briefWork;
   const [noTitle, setNoTitle] = useState(false);
+  const { view, logo } = useBrand(props.profileTick);
   if (live) return <div className="box">El brief se arma cuando la reunión termina: después, pulsa «Generar brief» aquí.</div>;
   const connect = (
     <>
@@ -463,48 +493,20 @@ function BriefTab(props: {
           )}
         </div>
       )}
-      {brief && <BriefSheet m={m} brief={brief} />}
+      {brief && view && <Sheet model={sheetModel(m, brief, view.brand, view.profile)} logo={logo} />}
       {brief && m.brief && (
         <p className="fine">
-          Lo armó {modelName(m.brief.model ?? 'Claude')} el {dayLabel(m.brief.at)}, {hhmm(m.brief.at)} · costó {costLabel(m.brief.costUsd)}.
+          Lo armó {modelName(m.brief.model ?? 'Claude')} el {dayLabel(m.brief.at)}, {hhmm(m.brief.at)} · costó {costLabel(m.brief.costUsd)}.{' '}
+          {view && hasBrand(view.brand) ? (
+            'La marca va en esta hoja y en el PDF; «Copiar brief» y el .md van sin marca.'
+          ) : (
+            <>
+              ¿Tu logo y tus colores en esta hoja y en el PDF? <Link onClick={props.openBrand}>Perfil › Marca</Link>
+            </>
+          )}
         </p>
       )}
     </div>
-  );
-}
-
-/** The brief as a white sheet with no brand: what «Copiar brief» copies and the .md exports. */
-function BriefSheet({ m, brief }: { m: MeetingDetail; brief: Brief }) {
-  return (
-    <article className="paper">
-      <h2>{m.title}</h2>
-      <p className="pmeta">
-        {dayLabel(m.startedAt)}
-        {m.endedAt !== null && ` · ${span(m.startedAt, m.endedAt)}`}
-        {m.guests.length > 0 && ` · ${m.guests.join(', ')}`}
-      </p>
-      {SHEET_SECTIONS.map((s) => {
-        const items = sheetSection(brief, s);
-        return (
-          <section key={s}>
-            <h4>{s}</h4>
-            {!items.length ? (
-              <p className="none">{NOTHING_SAID}</p>
-            ) : s === 'Resumen' ? (
-              <p>{items[0]}</p>
-            ) : (
-              <ul>
-                {items.map((p) => (
-                  <li key={p}>
-                    <Blanks text={p} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        );
-      })}
-    </article>
   );
 }
 
@@ -546,6 +548,49 @@ function TitleEdit({ title, save }: { title: string; save: (t: string) => Promis
       onBlur={() => void commit()}
       onKeyDown={key}
     />
+  );
+}
+
+/** The goal of the meeting (Phase 10a, entry 116), edited in place like the title; empty is «no goal». */
+function GoalEdit({ goal, save }: { goal: string; save: (g: string) => Promise<boolean> }) {
+  const [value, setValue] = useState(goal);
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setValue(goal);
+  }, [goal]);
+  const commit = async () => {
+    editing.current = false;
+    const v = value.replace(/\s+/g, ' ').trim();
+    if (v !== goal && !(await save(v))) setValue(goal);
+  };
+  return (
+    <label className="m-goal">
+      <span>Objetivo</span>
+      <textarea
+        rows={1}
+        aria-label="Objetivo de la reunión"
+        placeholder="Sin objetivo · toca para agregarlo"
+        value={value}
+        maxLength={300}
+        spellCheck={false}
+        onFocus={() => (editing.current = true)}
+        onChange={(e) => setValue(e.target.value.replace(/\s*\n\s*/g, ' '))}
+        onBlur={() => void commit()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+          else if (e.key === 'Escape') {
+            e.stopPropagation();
+            editing.current = false;
+            setValue(goal);
+            const el = e.currentTarget;
+            setTimeout(() => el.blur());
+          }
+        }}
+      />
+    </label>
   );
 }
 

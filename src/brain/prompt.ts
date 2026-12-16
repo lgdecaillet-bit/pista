@@ -2,6 +2,7 @@
 // three parts (see provider.ts): the system part is the same for the whole meeting, the history is the meeting so
 // far, and the last part asks for the suggestion.
 import type { Speaker } from '../shared/ipc';
+import { profileBlock, toneLine, type Profile } from '../shared/profile';
 
 export interface MeetingContext {
   /** What the user wants to get out of the meeting. */
@@ -10,6 +11,8 @@ export interface MeetingContext {
   notes?: string;
   /** Text of the files the user attached. */
   files?: { name: string; text: string }[];
+  /** The user's profile (Phase 10a): it goes when something of it is written. */
+  profile?: Profile | null;
 }
 
 export interface Turn {
@@ -43,8 +46,22 @@ Reglas:
 const unknownYo = (where: string) =>
   `Eso significa que no sabes nada de «Yo» ni de su empresa más allá de ${where}: qué hace su producto, qué incluye, con qué se conecta, cuánto cuesta, qué clientes tiene. Cuando «Ellos» pregunten por algo así, no respondas que sí ni que no y no lo describas por tu cuenta. Dale a «Yo» la frase armada con «___» donde va lo que solo «Yo» sabe (por ejemplo: «Con SAP ___.»), y apóyala con una pregunta que le sirva para avanzar. Una pregunta de «Ellos» siempre merece esa frase, aunque no tengas el dato.`;
 
+/** With a profile (Phase 10a): what it says can be said; what it does not say still goes with «___». */
+function profileRules(p: Profile): string {
+  const personal = p.use === 'personal';
+  const lines = [
+    `Lo que dice el perfil de «Yo» es cierto: úsalo en las sugerencias cuando venga al caso, sin recitarlo. Más allá del perfil y de lo que se diga en la reunión, no sabes nada de «Yo»${personal ? '' : ' ni de su empresa'}: si «Ellos» preguntan por un dato que no está, no lo inventes ni digas que sí o que no; escribe «___» donde va (por ejemplo: «${personal ? 'Puedo el ___.' : 'Con SAP ___.'}»).`,
+  ];
+  if (personal) lines.push('«Yo» no habla en nombre de una empresa: no le hagas vender ni hablar de clientes o productos; ayúdale a decir lo que necesita.');
+  const tone = toneLine(p);
+  if (tone) lines.push(tone);
+  return lines.join('\n');
+}
+
 export function systemPrompt(ctx?: MeetingContext): string {
   const facts: string[] = [];
+  const profile = profileBlock(ctx?.profile);
+  if (profile) facts.push(profile);
   if (ctx?.goal?.trim()) facts.push(`Lo que «Yo» quiere lograr: ${ctx.goal.trim()}`);
   for (const f of ctx?.files ?? []) {
     if (f.text.trim()) facts.push(`Archivo «${f.name}»:\n${f.text.trim()}`);
@@ -55,6 +72,7 @@ export function systemPrompt(ctx?: MeetingContext): string {
     // What «Yo» loaded before the meeting; «Mis notas» go with it.
     const parts = notes ? [...facts, `Notas de «Yo»:\n${notes}`] : facts;
     context = `Contexto de la reunión, cargado por «Yo» antes de empezar:\n\n${parts.join('\n\n')}`;
+    if (profile) context += `\n\n${profileRules(ctx!.profile!)}`;
   } else if (notes) {
     // Only «Mis notas» (Phase 7): written by «Yo» before or during the meeting. They may say nothing about the
     // product, so the warning about what Pista does not know stays.

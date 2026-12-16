@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { EMPTY_PROFILE } from '../shared/profile';
 import { historyBlock, parseSuggestion, systemPrompt } from './prompt';
 
 describe('parseSuggestion', () => {
@@ -64,6 +65,26 @@ describe('prompt', () => {
     // Without notes, the same text as before Phase 7.
     expect(systemPrompt({ notes: '   ' })).toBe(systemPrompt());
     expect(systemPrompt()).toContain('«Yo» no cargó nada. Guíate solo por la conversación.\nEso significa que no sabes nada');
+  });
+
+  it('con perfil: va el perfil, sus reglas y el tono; sin perfil escrito, el mismo texto de antes', () => {
+    const profile = { ...EMPTY_PROFILE, name: 'Ana Rojas', company: 'Rumbo Logística', offer: 'Diagnóstico en 3 semanas.', tone: 'directo' as const };
+    const p = systemPrompt({ profile, goal: 'Cerrar la visita a bodega' });
+    expect(p).toContain('Perfil de «Yo» (lo escribió en Pista):\nNombre: Ana Rojas');
+    expect(p).toContain('Lo que «Yo» quiere lograr: Cerrar la visita a bodega');
+    expect(p).toContain('Lo que dice el perfil de «Yo» es cierto');
+    expect(p).toContain('«___»');
+    expect(p).toContain('Tono de las sugerencias: directo');
+    expect(p.indexOf('Perfil de «Yo»')).toBeLessThan(p.indexOf('Lo que «Yo» quiere lograr'));
+    // Nothing written: the prompt does not change.
+    expect(systemPrompt({ profile: { ...EMPTY_PROFILE, tone: 'formal' } })).toBe(systemPrompt());
+    expect(systemPrompt({ profile: EMPTY_PROFILE, notes: 'x' })).toBe(systemPrompt({ notes: 'x' }));
+  });
+
+  it('con «Personal» no le hace vender ni hablar de una empresa', () => {
+    const p = systemPrompt({ profile: { ...EMPTY_PROFILE, use: 'personal', name: 'Ana', meetings: 'Trámites' } });
+    expect(p).toContain('no habla en nombre de una empresa');
+    expect(p).not.toContain('ni de su empresa');
   });
 
   it('says when nobody spoke yet', () => {

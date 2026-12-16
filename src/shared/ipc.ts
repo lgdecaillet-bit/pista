@@ -1,4 +1,6 @@
 // Messages between the main process, the hidden audio engine window and the overlay.
+import type { Brand, BrandFont } from './brand';
+import type { Profile } from './profile';
 export type Speaker = 'yo' | 'ellos';
 
 export interface EngineConfig {
@@ -39,6 +41,8 @@ export interface MeetingNow {
   title: string;
   /** ms since 1970: the clock of the bar counts from here. */
   startedAt: number;
+  /** What «Yo» wants to get out of it (Phase 10a); '' if they skipped it. */
+  goal: string;
 }
 
 /** The meeting that just ended, for the «Reunión guardada» card. */
@@ -79,8 +83,9 @@ export interface OverlayState {
   module: SettingsModule;
 }
 
-/** The two modules of the settings that the sphere opens (entry 82): the meetings, and the keys with the rest. */
-export type SettingsModule = 'central' | 'conexiones';
+/** The modules of the settings that the sphere opens (entries 82 and 119): the meetings, the profile, and the keys
+ *  with the rest. */
+export type SettingsModule = 'central' | 'perfil' | 'conexiones';
 export type KeyName = 'groq' | 'anthropic';
 
 /** A meeting in the list of the Central (Phase 8). */
@@ -107,6 +112,8 @@ export interface MeetingSummary {
 export interface MeetingDetail extends Omit<MeetingSummary, 'lines' | 'suggestions'> {
   transcript: { id: number; speaker: Speaker; start: number; text: string }[];
   suggestions: { id: number; at: number; question: string; text: string; model: string | null }[];
+  /** What «Yo» wanted to get out of it (Phase 10a); '' if none. */
+  goal: string;
   /** «Mis notas» ('' if none). */
   mine: string;
   /** «Notas de Pista», as kept (shared/notes.ts); '' if none. */
@@ -121,6 +128,7 @@ export interface MeetingDetail extends Omit<MeetingSummary, 'lines' | 'suggestio
 export interface MeetingPatch {
   title?: string;
   guests?: string[];
+  goal?: string;
 }
 
 export type CentralResult = { ok: true } | { ok: false; message: string };
@@ -135,6 +143,8 @@ export interface CentralApi {
   delete(id: number): Promise<CentralResult>;
   /** Writes the meeting as .md in the Downloads folder, without a dialog (a dialog would show in a shared screen). */
   export(id: number): Promise<ExportResult>;
+  /** «Exportar PDF» (Phase 10b): the sheet of the brief, with the brand, as a PDF in Downloads. Nothing is sent. */
+  exportPdf(id: number): Promise<ExportResult>;
   /** «Generar brief» or «Regenerar» (entry 108): only now does the meeting go to Claude. ok means it started; the brief
    *  arrives later, with `central-changed`. */
   brief(id: number): Promise<CentralResult>;
@@ -155,6 +165,8 @@ export interface Suggestion {
   ms: number | null;
   /** The model that wrote it, by its name for people («Claude Haiku 5.5»). */
   model: string;
+  /** The parts of the profile it seems to have used, for «Usó tu perfil: …» (Phase 10a); absent or [] if none. */
+  fromProfile?: string[];
   /** Why it failed, in words for the user; null when it did not. */
   error: string | null;
 }
@@ -183,9 +195,54 @@ export type OverlayEvent =
   | { type: 'central-changed' }
   /** Open the settings (the tray's «Abrir la Central», the test mode): on a module, a meeting or a key. */
   | { type: 'open-settings'; module?: SettingsModule; meetingId?: number; key?: KeyName }
+  /** Ctrl+Alt+M or the tray with no meeting: the card «¿Qué quieres lograr?» (entry 116). If it is already open, the
+   *  meeting starts with what is written. */
+  | { type: 'ask-goal' }
+  /** The profile changed (a summary arrived, or failed): the module Perfil reads again. */
+  | { type: 'profile-changed' }
   | { type: 'close-settings' };
 
 export type KeyResult = { ok: boolean; message?: string };
+
+/** The profile as the module Perfil shows it (Phase 10a). */
+export interface ProfileView {
+  profile: Profile;
+  /** Documents being summarized right now. */
+  busy: string[];
+  /** Why the last «Resumir» of a document failed, by its id. */
+  problems: Record<string, string>;
+  /** There is a key of Claude: «Resumir» works. */
+  hasBrain: boolean;
+  /** The brand of the briefs (Phase 10b), without the logo's bytes (those come with logo()). */
+  brand: Brand;
+}
+
+export type ProfileResult = { ok: true } | { ok: false; message: string };
+
+/** The handlers of the module Perfil, through window.overlay. */
+export interface ProfileApi {
+  get(): Promise<ProfileView>;
+  /** «Tú»: saved as typed (main keeps it ~instantly; the renderer waits a moment after the last key). */
+  save(fields: Omit<Profile, 'docs'>): Promise<ProfileResult>;
+  /** A file dropped or chosen: its bytes. A short .txt or .md is used as it is; the rest waits for «Resumir». */
+  addDoc(name: string, data: Uint8Array): Promise<ProfileResult>;
+  /** «Resumir» or «Volver a resumir»: Claude reads the file once. ok means it started; profile-changed says when it
+   *  is done. */
+  summarize(id: string): Promise<ProfileResult>;
+  /** The summary, fixed by the user. */
+  setSummary(id: string, text: string): Promise<ProfileResult>;
+  removeDoc(id: string): Promise<ProfileResult>;
+  /** «Borrar mi perfil», already confirmed: the brand and its logo go too. */
+  clear(): Promise<ProfileResult>;
+  /** Marca (Phase 10b): the colors and the font. */
+  setBrand(patch: { main?: string; accent?: string; font?: BrandFont }): Promise<ProfileResult>;
+  /** A logo dropped or chosen: its bytes; main checks that it is a PNG or an SVG. */
+  setLogo(name: string, data: Uint8Array): Promise<ProfileResult>;
+  /** «Quitar logo». */
+  removeLogo(): Promise<ProfileResult>;
+  /** The logo as a data: URL, to show it with <img>; null if there is none. */
+  logo(): Promise<string | null>;
+}
 
 export interface OverlayApi {
   onEvent(cb: (e: OverlayEvent) => void): void;
@@ -193,8 +250,14 @@ export interface OverlayApi {
   setKey(key: string): Promise<KeyResult>;
   setBrainKey(key: string): Promise<KeyResult>;
   skipBrain(): void;
-  /** ▶: with no meeting it starts one; during the meeting it pauses and resumes (entry 81). */
+  /** ▶ during the meeting: pauses and resumes (entry 81). With no meeting, the card «¿Qué quieres lograr?» shows
+   *  first, and «Empezar» calls startMeeting. */
   togglePause(): void;
+  /** «Empezar» on the card (Phase 10a): the meeting starts with its goal ('' to skip it). */
+  startMeeting(goal: string): void;
+  /** The goal changed during the meeting («Cambiar»). */
+  setGoal(goal: string): void;
+  profile: ProfileApi;
   /** «Terminar», already confirmed in the panel. */
   endMeeting(): void;
   hide(): void;

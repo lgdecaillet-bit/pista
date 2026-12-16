@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseBrief } from '../shared/brief';
-import { BriefMaker, briefContext, briefSystemPrompt, briefTranscript, namedInMeeting, type BriefInput, type BriefResult } from './brief';
+import { EMPTY_PROFILE } from '../shared/profile';
+import { BriefMaker, briefContext, briefSystemPrompt, briefTranscript, namedInMeeting, titleFromProfile, type BriefInput, type BriefResult } from './brief';
 import { BrainError, type Brain, type BrainRequest, type Usage } from './provider';
 
 interface Call {
@@ -154,6 +155,21 @@ describe('el pedido a Claude', () => {
 });
 
 describe('BriefMaker', () => {
+  it('manda el objetivo y el perfil, y no pone a «Yo» como participante aunque el perfil diga su nombre', async () => {
+    const { maker, calls, briefs } = setup();
+    const profile = { ...EMPTY_PROFILE, name: 'Andrea Soto', company: 'Rumbo Logística' };
+    maker.generate(7, { ...MEETING, goal: 'Saber quién decide la compra', profile });
+    const { system, history } = calls[0].req;
+    expect(history).toContain('Objetivo que anotó «Yo» al empezar: Saber quién decide la compra');
+    expect(history.startsWith('Perfil de «Yo»')).toBe(true);
+    expect(system).toContain('A «Yo» no lo pongas aunque sepas su nombre por su perfil');
+    await calls[0].answer(ANSWER);
+    // «Andrea Soto» is «Yo» here: out, without counting as a made-up name.
+    expect(briefs[0].r.brief.participants).toEqual(['Carla']);
+    expect(briefs[0].r.droppedNames).toEqual(['Roberto Fuentes']);
+    // Without them, the same request as before.
+    expect(briefContext({ ...MEETING, goal: '', profile: EMPTY_PROFILE })).toBe(briefContext(MEETING));
+  });
   it('devuelve el brief leído, con su costo, y descarta los nombres que nadie dijo', async () => {
     const { maker, calls, briefs, problems, changes } = setup();
     maker.generate(7, MEETING);
@@ -274,6 +290,47 @@ describe('BriefMaker', () => {
     await calls[0].answer(ANSWER);
     expect(briefs).toEqual([]);
     expect(problems).toEqual([]);
+  });
+});
+
+describe('el título sale de lo que se dijo, no del perfil (Fase 10b, entrada 123)', () => {
+  const PROFILE = { ...EMPTY_PROFILE, name: 'Ana Rojas', company: 'Rumbo Logística' };
+  const withCompany = ANSWER.replace('Cotizaciones de Estudio Norte', 'Propuesta de Rumbo Logística a Estudio Norte');
+
+  it('la regla lo pide en el pedido', () => {
+    expect(briefSystemPrompt()).toContain('No pongas el nombre de la empresa de «Yo» ni otro dato de su perfil que no se haya dicho en la reunión.');
+  });
+
+  it('un título con la empresa del perfil, que nadie dijo, se descarta y no se ofrece', async () => {
+    const { maker, calls, briefs } = setup();
+    maker.generate(7, { ...MEETING, profile: PROFILE });
+    await calls[0].answer(withCompany);
+    const { r } = briefs[0];
+    expect(r.droppedTitle).toBe('Propuesta de Rumbo Logística a Estudio Norte');
+    expect(r.brief.title).toBe('');
+    expect(parseBrief(r.text).brief.title).toBe('');
+    // The rest of the brief stays.
+    expect(r.brief.summary).toContain('Cada socio cotiza');
+  });
+
+  it('si la empresa se dijo en la reunión, o no hay perfil, el título se queda', async () => {
+    const said = { ...MEETING, profile: PROFILE, lines: [...MEETING.lines, { speaker: 'yo' as const, start: 200, text: 'En Rumbo Logística lo hacemos en tres semanas.' }] };
+    const a = setup();
+    a.maker.generate(7, said);
+    await a.calls[0].answer(withCompany);
+    expect(a.briefs[0].r).toMatchObject({ droppedTitle: null, brief: { title: 'Propuesta de Rumbo Logística a Estudio Norte' } });
+    const b = setup();
+    b.maker.generate(7, MEETING);
+    await b.calls[0].answer(withCompany);
+    expect(b.briefs[0].r.droppedTitle).toBeNull();
+  });
+
+  it('compara sin tildes ni mayúsculas, la empresa entera y en palabras completas; con «Personal» no hay empresa', () => {
+    expect(titleFromProfile('PROPUESTA DE RUMBO LOGISTICA', PROFILE, 'nada')).toBe(true);
+    expect(titleFromProfile('Rumbo de la logística del sur', PROFILE, 'nada')).toBe(false);
+    expect(titleFromProfile('Propuesta de Rumbo Logísticas', PROFILE, 'nada')).toBe(false);
+    expect(titleFromProfile('Propuesta de Rumbo Logística', { ...PROFILE, use: 'personal' }, 'nada')).toBe(false);
+    expect(titleFromProfile('', PROFILE, 'nada')).toBe(false);
   });
 });
 
