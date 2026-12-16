@@ -1,9 +1,15 @@
 // Perfil (Phase 10a, entries 115, 116 and 119 of the bitácora): who «Yo» is and what they offer, so Pista suggests with
-// their data and not with «___». Two parts: «Tú» (the fields, by use: Trabajo or Personal) and «Documentos» (PDF, Word
-// or text, used only once summarized with «Resumir»). «Marca» comes in 10b. Everything here goes to Claude only inside
-// what the user already asks for; the notice at the top says so.
+// their data and not with «___». Three parts: «Tú» (the fields, by use: Trabajo or Personal), «Documentos» (PDF, Word
+// or text, used only once summarized with «Resumir») and «Marca» (Phase 10b: logo, colors and font of the briefs).
+// «Tú» and «Documentos» go to Claude only inside what the user already asks for, and the notice at the top says so; the
+// brand never goes.
 import { useEffect, useRef, useState, type DragEvent, type ReactElement } from 'react';
+import { BRAND_FONTS, cleanColor, LOGO_MAX_BYTES, sheetLook, type BrandFont } from '../../shared/brand';
+import { emptyBrief } from '../../shared/brief';
+import { hhmm } from '../../shared/format';
 import type { ProfileView } from '../../shared/ipc';
+import { sheetModel } from '../../shared/sheet';
+import { Sheet, useBrand } from './Sheet';
 import {
   DOC_MAX_BYTES,
   EMPTY_PROFILE,
@@ -18,7 +24,7 @@ import {
 import { api, Link } from './ui';
 
 type Fields = Omit<Profile, 'docs'>;
-type Part = 'tu' | 'docs';
+type Part = 'tu' | 'docs' | 'marca';
 
 const num = (n: number) => n.toLocaleString('es');
 const SAVE_MS = 500;
@@ -28,10 +34,14 @@ const fieldsOf = (p: Profile): Fields => {
   return f;
 };
 
-export function Perfil({ tick, connectClaude }: { tick: number; connectClaude: () => void }) {
+export function Perfil({ tick, connectClaude, brandAsked = 0 }: { tick: number; connectClaude: () => void; brandAsked?: number }) {
   const [view, setView] = useState<ProfileView | null>(null);
   const [fields, setFields] = useState<Fields | null>(null);
-  const [part, setPart] = useState<Part>('tu');
+  // Opened from «Perfil › Marca» of the Central: on Marca.
+  const [part, setPart] = useState<Part>(brandAsked ? 'marca' : 'tu');
+  useEffect(() => {
+    if (brandAsked) setPart('marca');
+  }, [brandAsked]);
   const [confirmDel, setConfirmDel] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -103,10 +113,15 @@ export function Perfil({ tick, connectClaude }: { tick: number; connectClaude: (
         <button role="tab" aria-selected={part === 'docs'} onClick={() => setPart('docs')}>
           Documentos{docs.length ? ` · ${docs.length}` : ''}
         </button>
+        <button role="tab" data-ptab="marca" aria-selected={part === 'marca'} onClick={() => setPart('marca')}>
+          Marca
+        </button>
       </div>
-      <Privacy />
+      {part !== 'marca' && <Privacy />}
       {msg && <p className="notice warn">{msg}</p>}
-      {part === 'tu' ? (
+      {part === 'marca' ? (
+        <BrandTab fields={fields} tick={tick} />
+      ) : part === 'tu' ? (
         <>
           <div className="field">
             <span>¿Para qué usas Pista?</span>
@@ -169,7 +184,7 @@ export function Perfil({ tick, connectClaude }: { tick: number; connectClaude: (
           <p className="del-row">
             {confirmDel ? (
               <span className="confirm">
-                <span>¿Borrar el perfil y los documentos? No se puede deshacer.</span>
+                <span>¿Borrar el perfil, los documentos y la marca? No se puede deshacer.</span>
                 <button className="btn danger sm" onClick={() => void clear()}>
                   Borrar
                 </button>
@@ -412,6 +427,197 @@ function DocRow(props: {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * «Marca» (Phase 10b, entries 117 and 119): the logo (PNG or SVG, checked by main), two colors and one of four system
+ * fonts, with a preview of the sheet. It shows on the sheet of the Central and in «Exportar PDF»; never goes to Claude.
+ */
+function BrandTab({ fields, tick }: { fields: Fields; tick: number }) {
+  const { view, logo, reload } = useBrand(tick);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // The colors follow the picker at once; they are saved a moment after the last change.
+  const [draft, setDraft] = useState<{ main?: string; accent?: string }>({});
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pending = useRef<{ main?: string; accent?: string }>({});
+  const input = useRef<HTMLInputElement>(null);
+  const flush = () => {
+    clearTimeout(timer.current);
+    const p = pending.current;
+    pending.current = {};
+    if (Object.keys(p).length) void api.profile.setBrand(p).then((r) => (!r.ok && setMsg(r.message), setDraft({})));
+  };
+  useEffect(() => flush, []);
+  if (!view) return <p className="empty-list">Abriendo…</p>;
+  const brand = { ...view.brand, ...draft };
+  const look = sheetLook(brand);
+
+  const color = (k: 'main' | 'accent', v: string) => {
+    setDraft((d) => ({ ...d, [k]: v }));
+    pending.current = { ...pending.current, [k]: v };
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 300);
+  };
+  const act = async (p: Promise<{ ok: boolean; message?: string }>) => {
+    setMsg(null);
+    setBusy(true);
+    const r = await p;
+    setBusy(false);
+    if (!r.ok) setMsg(r.message ?? 'No funcionó.');
+    reload();
+  };
+  const upload = async (files: FileList | null) => {
+    const f = files?.[0];
+    if (!f) return;
+    if (f.size > LOGO_MAX_BYTES) return setMsg('El logo pesa más de 2 MB. Usa uno más liviano.');
+    await act(api.profile.setLogo(f.name, new Uint8Array(await f.arrayBuffer())));
+  };
+  const drop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    void upload(e.dataTransfer.files);
+  };
+  const chosen = brand.main || brand.accent || brand.font !== 'sistema';
+
+  // The preview: the profile as it is written now, and a short sheet of example.
+  const now = Date.now();
+  const sample = sheetModel(
+    { title: 'Reunión con un cliente', startedAt: now - 30 * 60_000, endedAt: now, guests: [], goal: '' },
+    {
+      ...emptyBrief(),
+      summary: 'Aquí va de qué se habló y en qué quedó la reunión.',
+      commitments: [`Tú: mandar la propuesta (antes de las ${hhmm(now + 2 * 3600_000)})`],
+    },
+    brand,
+    { ...fields, docs: [] },
+  );
+  const sampleShown = { ...sample, sections: sample.sections.filter((s) => s.name === 'Resumen' || s.name === 'Compromisos') };
+
+  return (
+    <>
+      <p className="lead brand-lead">
+        La marca de tus briefs: se ve en la hoja de la Central y en «Exportar PDF». Se guarda en este computador y no va a Claude.
+      </p>
+      {msg && <p className="notice warn">{msg}</p>}
+      <div className="brand-grid">
+        <div className="field">
+          <span>Logo</span>
+          <div
+            className={'logo-box' + (over ? ' over' : '')}
+            onDragOver={(e) => (e.preventDefault(), setOver(true))}
+            onDragLeave={() => setOver(false)}
+            onDrop={drop}
+          >
+            <span className="lg">{logo ? <img src={logo} alt="Tu logo" draggable={false} /> : <span className="t2">—</span>}</span>
+            <span className="l-name">
+              <span className="t1">{brand.logo ? brand.logo.name : 'Sin logo'}</span>
+              PNG o SVG · hasta 2 MB
+            </span>
+            <span className="acts">
+              <button className="mini" disabled={busy} onClick={() => input.current?.click()}>
+                {brand.logo ? 'Cambiar' : 'Subir'}
+              </button>
+              {brand.logo && (
+                <button className="mini" disabled={busy} data-act="remove-logo" onClick={() => void act(api.profile.removeLogo())}>
+                  Quitar logo
+                </button>
+              )}
+            </span>
+            <input
+              ref={input}
+              type="file"
+              accept=".png,.svg,image/png,image/svg+xml"
+              hidden
+              onChange={(e) => (void upload(e.target.files), (e.target.value = ''))}
+            />
+          </div>
+        </div>
+        <label className="field">
+          <span>Fuente</span>
+          <select
+            className="select"
+            value={brand.font}
+            onChange={(e) => void act(api.profile.setBrand({ font: e.target.value as BrandFont }))}
+          >
+            {(Object.keys(BRAND_FONTS) as BrandFont[]).map((f) => (
+              <option key={f} value={f} style={{ fontFamily: BRAND_FONTS[f].css }}>
+                {BRAND_FONTS[f].label}
+              </option>
+            ))}
+          </select>
+          <span className="t2 brand-hint">Fuentes de tu computador: no se descarga ninguna.</span>
+        </label>
+      </div>
+      <div className="field">
+        <span>Colores</span>
+        <div className="colors">
+          <ColorPick name="Principal" hint="títulos" value={brand.main} set={(v) => color('main', v)} />
+          <ColorPick name="Acento" hint="detalles" value={brand.accent} set={(v) => color('accent', v)} />
+        </div>
+      </div>
+      {(look.darkened.main || look.darkened.accent) && (
+        <p className="fine">
+          {look.darkened.main && look.darkened.accent
+            ? 'Tus colores son muy claros para leerse sobre blanco: la hoja usa una versión más oscura de cada uno.'
+            : look.darkened.main
+              ? 'El color principal es muy claro para leerse sobre blanco: en los títulos se usa una versión más oscura.'
+              : 'El acento es muy claro para verse sobre blanco: se usa una versión más oscura.'}
+        </p>
+      )}
+      {chosen && (
+        <p className="brand-reset">
+          <button
+            className="textlink inline"
+            onClick={() => (clearTimeout(timer.current), (pending.current = {}), setDraft({}), void act(api.profile.setBrand({ main: '', accent: '', font: 'sistema' })))}
+          >
+            Quitar colores y fuente
+          </button>
+        </p>
+      )}
+      <p className="prev-lbl">Vista previa</p>
+      <Sheet model={sampleShown} logo={logo} />
+      <p className="fine">
+        {look.branded
+          ? 'El encabezado lleva tu nombre, tu rol y tu empresa de «Tú». '
+          : 'Sin marca, la hoja va limpia, con una fuente neutra. '}
+        «Copiar brief» y «Exportar .md» siguen sin marca, para pegarlos en un correo o en el CRM.
+      </p>
+    </>
+  );
+}
+
+/** One color: the swatch opens the picker; the code can also be written («#1f4e79»). Empty: none chosen. */
+function ColorPick(props: { name: string; hint: string; value: string; set: (v: string) => void }) {
+  const [text, setText] = useState(props.value);
+  useEffect(() => setText(props.value), [props.value]);
+  const commit = () => {
+    const c = cleanColor(text);
+    if (c || !text.trim()) props.set(c);
+    else setText(props.value);
+  };
+  return (
+    <label className="color">
+      <input type="color" aria-label={`Color ${props.name.toLowerCase()}`} value={props.value || '#8a8580'} onChange={(e) => props.set(e.target.value)} />
+      <span className="c-name">
+        <span>
+          {props.name} <small className="t2">· {props.hint}</small>
+        </span>
+        <input
+          className="hex"
+          aria-label={`Código del color ${props.name.toLowerCase()}`}
+          value={text}
+          placeholder="Sin elegir"
+          maxLength={7}
+          spellCheck={false}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+      </span>
+    </label>
   );
 }
 

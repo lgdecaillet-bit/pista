@@ -21,6 +21,9 @@ Pista solo se comunica con dos servicios, y siempre con las claves que pegas en 
 
 Lo que Groq y Anthropic hacen con esos datos lo deciden sus propias políticas, enlazadas en la tabla.
 
+La **marca** de tus briefs (el logo, los colores y la letra de **Perfil › Marca**) no va en ninguno de esos pedidos: solo
+se usa en tu computador, para dibujar la hoja del brief y el PDF.
+
 Pista no tiene publicidad ni estadísticas de uso, y no manda informes de errores.
 
 ## Qué se guarda en tu computador
@@ -37,9 +40,10 @@ Pista no tiene publicidad ni estadísticas de uso, y no manda informes de errore
 - Lo que escribes en **Mis notas** antes de pulsar ▶, en el archivo `%APPDATA%\pista\borrador-notas.json`. Al empezar
   la reunión pasa a `pista.db`, con esa reunión, y el archivo se borra.
 - **El objetivo** que anotas al pulsar ▶ (o después, durante la reunión o en la Central), en `pista.db`, con su reunión.
-- **Tu Perfil** (los campos de **Perfil › Tú** y los resúmenes de tus documentos), en `%APPDATA%\pista\perfil.json`, y
-  una copia de cada documento que agregaste, en la carpeta `%APPDATA%\pista\perfil`. **Borrar mi perfil** borra los dos;
-  **Quitar** borra un documento y su resumen. El archivo original que elegiste no se toca.
+- **Tu Perfil** (los campos de **Perfil › Tú**, los resúmenes de tus documentos y los colores y la letra de
+  **Perfil › Marca**), en `%APPDATA%\pista\perfil.json`, y una copia de cada documento que agregaste y de tu logo, en
+  la carpeta `%APPDATA%\pista\perfil`. **Borrar mi perfil** borra todo eso, la marca incluida; **Quitar** borra un
+  documento y su resumen, y **Quitar logo** borra la copia del logo. El archivo original que elegiste no se toca.
 
 Pista no guarda el audio: solo el texto. Antes de pulsar ▶ y en pausa no guarda nada de lo que se dice, porque no
 escucha. Nada de esto sale de tu computador.
@@ -52,13 +56,18 @@ no se guarda y no se envía; solo la bienvenida mide su volumen, en tu computado
 
 Tus reuniones están en la **Central**: la abre la esfera de la ventanita, o **Abrir la Central** en el ícono junto al
 reloj. Se muestra dentro de la misma ventanita, así que tampoco sale cuando compartes pantalla. Lo mismo pasa con el
-**Perfil**, salvo la ventana de Windows para elegir un archivo («elige un archivo»): esa es una ventana normal y sí
-sale si compartes pantalla. Arrastrar el archivo sobre Pista no la abre.
+**Perfil**, salvo dos ventanas de Windows: la que elige un archivo («elige un archivo», también para el logo) y la que
+elige un color en **Perfil › Marca**. Esas son ventanas normales y sí salen si compartes pantalla. Arrastrar el archivo
+sobre Pista no abre la primera, y el color también se puede escribir a mano (por ejemplo `#1f4e79`).
 
 - **Borrar reunión**: Pista pide confirmarlo y borra de tu computador su transcripción, sus notas y sus sugerencias. No
   se puede deshacer. También borra su brief. La reunión en curso no se borra: primero termínala con **Terminar**.
-- **Copiar brief**: pone el brief en el portapapeles, para pegarlo donde quieras. Pista no lo envía.
-- **Exportar .md**: escribe la reunión (título, fecha, invitados, el brief si lo pediste, tus notas, las de Pista, las sugerencias y la
+- **Copiar brief**: pone el brief en el portapapeles, como texto y sin tu marca, para pegarlo donde quieras. Pista no lo
+  envía.
+- **Exportar PDF**: guarda el brief como una hoja en PDF en tu carpeta **Descargas**, con tu logo, tu nombre, tus colores
+  y tu letra si los pusiste en **Perfil › Marca** (si no, en una letra neutra). Pista arma el PDF en tu computador y no
+  lo envía a ningún lado; desde ahí ese archivo es tuyo, y no se borra si después borras la reunión.
+- **Exportar .md**: escribe, sin tu marca, la reunión (título, fecha, invitados, el brief si lo pediste, tus notas, las de Pista, las sugerencias y la
   transcripción) en un archivo de texto en tu carpeta **Descargas**. Pista no lo envía a ningún lado; desde ahí ese
   archivo es tuyo, y no se borra si después borras la reunión.
 - Para borrar todas juntas: cierra Pista con **Salir de Pista** y borra el archivo `%APPDATA%\pista\pista.db` (y, si
@@ -123,11 +132,14 @@ Pista runs on your computer. Plogy operates no server for it and receives no aud
   you add, start and end time, the transcript text, Claude's
   suggestions with their cost, your notes, the note-taker's notes and the latest brief, if you asked for one); and the notes you write before pressing ▶, in
   `borrador-notas.json`, until the meeting starts; each meeting's goal, in `pista.db`; your profile in `perfil.json` and
-  a copy of each document you added in the `perfil` folder («Borrar mi perfil» erases both). Meetings never leave your
-  computer.
+  a copy of each document you added in the `perfil` folder; the brand of your briefs (Perfil › Marca: logo, colors and
+  font) in `perfil.json` and the `perfil` folder too («Borrar mi perfil» erases all of it). The brand never goes to
+  Anthropic or anywhere else. Meetings never leave your computer.
 - Pista opens with no meeting and hears nothing until you press ▶. Pause with Ctrl+Alt+M or quit the app. Nothing goes
   to Anthropic unless you press Sugerir, Generar brief or Resumir, or turn the note-taker on.
 - **The Central** (the sphere of the overlay) lists your meetings, inside the same overlay, so it stays out of a shared
   screen too. There you read and copy each meeting's brief, delete one meeting with its brief (after confirming; not the one in progress) or export it as a `.md` file to
-  your Downloads folder, which is not sent anywhere. To erase all of them, quit Pista and delete
+  your Downloads folder, which is not sent anywhere. **Exportar PDF** saves the brief as a PDF page in Downloads, with
+  your brand if you set one; Pista makes it on your computer and sends it nowhere. The Windows dialogs to pick a file
+  or a color are normal windows and show in a shared screen. To erase all of them, quit Pista and delete
   `%APPDATA%\pista\pista.db`; delete the whole `%APPDATA%\pista` folder to also erase your keys.

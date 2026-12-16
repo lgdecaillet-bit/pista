@@ -64,6 +64,9 @@ export interface BriefResult {
   omitted: number;
   /** People the AI named who appear nowhere in the meeting: left out (it must not invent names). */
   droppedNames: string[];
+  /** A suggested title left out because it named the company of the profile, never said in the meeting (Phase 10b,
+   *  entry 123); null if the title stayed. */
+  droppedTitle: string | null;
 }
 
 const NAME: Record<Speaker, string> = { yo: 'Yo', ellos: 'Ellos' };
@@ -80,9 +83,9 @@ Formato, siempre igual: estos siete títulos, en este orden, cada uno en su prop
 ## Preguntas abiertas
 
 Qué va en cada uno:
-- Título sugerido: una sola línea, de 3 a 8 palabras, que diga de qué fue la reunión. Sin fecha ni comillas.
+- Título sugerido: una sola línea, de 3 a 8 palabras, que diga de qué fue la reunión, con lo que se dijo en ella. Sin fecha ni comillas. No pongas el nombre de la empresa de «Yo» ni otro dato de su perfil que no se haya dicho en la reunión.
 - Participantes: las personas que se nombran por su nombre en la transcripción o en las notas, una por línea con «- », escritas como se dijeron. No pongas «Yo» ni «Ellos», ni a alguien de quien solo se sabe el cargo. A «Yo» no lo pongas aunque sepas su nombre por su perfil.
-- Resumen: de 3 a 5 líneas de texto corrido, sin puntos: de qué se habló, qué se buscaba y en qué quedó. Si «Yo» anotó un objetivo, di si se logró o hasta dónde se llegó.
+- Resumen: de 3 a 5 líneas de texto corrido, sin puntos: de qué se habló, qué se buscaba y en qué quedó. Si «Yo» anotó un objetivo, di si se logró o hasta dónde se llegó. A «Yo» háblale de tú («Presentaste…», «Quedaste en…»): no lo nombres por su nombre, su cargo ni su empresa.
 - Puntos clave: lo más importante que se dijo, en puntos con «- ». Ocho como mucho.
 - Decisiones: solo lo que se decidió de verdad, en puntos con «- ». Una idea o una propuesta no es una decisión.
 - Compromisos: quién hace qué y para cuándo, en puntos así: «- Quién: qué (cuándo)». A «Yo» llámalo «Tú». Si falta quién o cuándo, escribe «___» en su lugar.
@@ -167,6 +170,17 @@ export function namedInMeeting(name: string, source: string): boolean {
   return plainText(name)
     .split(' ')
     .some((w) => w.length >= 3 && said.has(w));
+}
+
+/**
+ * The suggested title names the company of the profile (all its words, in order) and nobody said it in the meeting:
+ * Claude took it from the profile (entry 123). The rules ask it not to; this catches it when it does anyway.
+ */
+export function titleFromProfile(title: string, profile: Profile | null | undefined, source: string): boolean {
+  const company = profile?.use === 'trabajo' ? plainText(profile.company) : '';
+  if (!company || !title.trim()) return false;
+  const has = (text: string) => ` ${plainText(text)} `.includes(` ${company} `);
+  return has(title) && !has(source);
 }
 
 export interface BriefEvents {
@@ -311,6 +325,9 @@ export class BriefMaker {
       // «Yo» is never a participant, even when the profile gives the name.
       const me = input.profile?.name.trim() ?? '';
       brief.participants = brief.participants.filter((p) => namedInMeeting(p, source) && !(me && sameName(p, me)));
+      // The title, only with what was said: the company of «Yo» already goes on the header of a branded sheet.
+      const droppedTitle = titleFromProfile(brief.title, input.profile, source) ? brief.title : null;
+      if (droppedTitle) brief.title = '';
       this.stats.made++;
       this.events.onBrief(job.meetingId, {
         meetingId: job.meetingId,
@@ -323,6 +340,7 @@ export class BriefMaker {
         cut: usage.output >= this.o.maxTokens,
         omitted: transcript.omitted,
         droppedNames,
+        droppedTitle,
       });
     } catch (error) {
       if (job.dead) return;

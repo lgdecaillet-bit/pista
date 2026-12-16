@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseBrief } from '../shared/brief';
 import { EMPTY_PROFILE } from '../shared/profile';
-import { BriefMaker, briefContext, briefSystemPrompt, briefTranscript, namedInMeeting, type BriefInput, type BriefResult } from './brief';
+import { BriefMaker, briefContext, briefSystemPrompt, briefTranscript, namedInMeeting, titleFromProfile, type BriefInput, type BriefResult } from './brief';
 import { BrainError, type Brain, type BrainRequest, type Usage } from './provider';
 
 interface Call {
@@ -290,6 +290,47 @@ describe('BriefMaker', () => {
     await calls[0].answer(ANSWER);
     expect(briefs).toEqual([]);
     expect(problems).toEqual([]);
+  });
+});
+
+describe('el título sale de lo que se dijo, no del perfil (Fase 10b, entrada 123)', () => {
+  const PROFILE = { ...EMPTY_PROFILE, name: 'Ana Rojas', company: 'Rumbo Logística' };
+  const withCompany = ANSWER.replace('Cotizaciones de Estudio Norte', 'Propuesta de Rumbo Logística a Estudio Norte');
+
+  it('la regla lo pide en el pedido', () => {
+    expect(briefSystemPrompt()).toContain('No pongas el nombre de la empresa de «Yo» ni otro dato de su perfil que no se haya dicho en la reunión.');
+  });
+
+  it('un título con la empresa del perfil, que nadie dijo, se descarta y no se ofrece', async () => {
+    const { maker, calls, briefs } = setup();
+    maker.generate(7, { ...MEETING, profile: PROFILE });
+    await calls[0].answer(withCompany);
+    const { r } = briefs[0];
+    expect(r.droppedTitle).toBe('Propuesta de Rumbo Logística a Estudio Norte');
+    expect(r.brief.title).toBe('');
+    expect(parseBrief(r.text).brief.title).toBe('');
+    // The rest of the brief stays.
+    expect(r.brief.summary).toContain('Cada socio cotiza');
+  });
+
+  it('si la empresa se dijo en la reunión, o no hay perfil, el título se queda', async () => {
+    const said = { ...MEETING, profile: PROFILE, lines: [...MEETING.lines, { speaker: 'yo' as const, start: 200, text: 'En Rumbo Logística lo hacemos en tres semanas.' }] };
+    const a = setup();
+    a.maker.generate(7, said);
+    await a.calls[0].answer(withCompany);
+    expect(a.briefs[0].r).toMatchObject({ droppedTitle: null, brief: { title: 'Propuesta de Rumbo Logística a Estudio Norte' } });
+    const b = setup();
+    b.maker.generate(7, MEETING);
+    await b.calls[0].answer(withCompany);
+    expect(b.briefs[0].r.droppedTitle).toBeNull();
+  });
+
+  it('compara sin tildes ni mayúsculas, la empresa entera y en palabras completas; con «Personal» no hay empresa', () => {
+    expect(titleFromProfile('PROPUESTA DE RUMBO LOGISTICA', PROFILE, 'nada')).toBe(true);
+    expect(titleFromProfile('Rumbo de la logística del sur', PROFILE, 'nada')).toBe(false);
+    expect(titleFromProfile('Propuesta de Rumbo Logísticas', PROFILE, 'nada')).toBe(false);
+    expect(titleFromProfile('Propuesta de Rumbo Logística', { ...PROFILE, use: 'personal' }, 'nada')).toBe(false);
+    expect(titleFromProfile('', PROFILE, 'nada')).toBe(false);
   });
 });
 

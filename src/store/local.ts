@@ -4,11 +4,14 @@
 // - the preferences that outlive a meeting: for now, whether the AI note-taker is on (entry 96: off the first time).
 // - the profile (Phase 10a): perfil.json, and a copy of each of its documents in the folder «perfil», to summarize
 //   them again.
+// - the brand of the briefs (Phase 10b): in the same perfil.json, under «marca», apart from the profile (it never goes
+//   to Claude), and its logo in the same folder «perfil».
 //
 // No Electron here. A null file keeps everything in memory (the test mode, so it never touches the user's files).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { cleanBrand, EMPTY_BRAND, logoKind, logoProblem, type Brand, type BrandLogo, type LogoKind } from '../shared/brand';
 import type { SettingsModule } from '../shared/ipc';
 import { DOC_MAX_BYTES, EMPTY_PROFILE, cleanProfile, docKind, type Profile, type ProfileDoc } from '../shared/profile';
 import type { Store } from './store';
@@ -104,6 +107,9 @@ export class PrefsFile {
 export type ProfileFields = Omit<Profile, 'docs'>;
 
 export type AddDocResult = { ok: true; doc: ProfileDoc } | { ok: false; message: string };
+export type SetLogoResult = { ok: true; logo: BrandLogo } | { ok: false; message: string };
+/** What the module Marca changes besides the logo. */
+export type BrandPatch = Partial<Pick<Brand, 'main' | 'accent' | 'font'>>;
 
 /**
  * perfil.json and the folder «perfil» with the copies of the documents. A null file keeps everything in memory (the
@@ -111,6 +117,8 @@ export type AddDocResult = { ok: true; doc: ProfileDoc } | { ok: false; message:
  */
 export class ProfileFile {
   private profile: Profile;
+  /** Kept apart from the profile: `get()` never carries it, so it cannot reach a request to Claude. */
+  private brand: Brand;
   private readonly copies = new Map<string, Uint8Array>();
 
   constructor(
@@ -118,11 +126,76 @@ export class ProfileFile {
     private readonly dir: string | null,
     start?: unknown,
   ) {
-    this.profile = cleanProfile(start ?? readJson(file) ?? EMPTY_PROFILE);
+    const saved = start ?? readJson(file) ?? EMPTY_PROFILE;
+    this.profile = cleanProfile(saved);
+    this.brand = cleanBrand((saved as Record<string, unknown>).marca);
   }
 
   get(): Profile {
     return structuredClone(this.profile);
+  }
+
+  /** The brand of the briefs (Phase 10b). */
+  getBrand(): Brand {
+    return structuredClone(this.brand);
+  }
+
+  /** Colors and font, as they come (cleaned); the logo stays. */
+  setBrand(patch: BrandPatch): Brand {
+    this.brand = cleanBrand({ ...this.brand, ...patch, logo: this.brand.logo });
+    this.write();
+    return this.getBrand();
+  }
+
+  /** A logo: checked by its bytes (PNG or SVG, up to 2 MB), copied with a generated name. The one before is removed. */
+  setLogo(name: string, data: Uint8Array, at: number): SetLogoResult {
+    const problem = logoProblem(data);
+    if (problem) return { ok: false, message: problem };
+    const kind = logoKind(data) as LogoKind;
+    const logo: BrandLogo = {
+      id: `logo-${at.toString(36)}-${crypto.randomBytes(3).toString('hex')}`,
+      kind,
+      name: path.basename(name || `logo.${kind}`).slice(0, 200),
+      bytes: data.byteLength,
+    };
+    try {
+      if (this.dir) {
+        fs.mkdirSync(this.dir, { recursive: true });
+        fs.writeFileSync(this.logoPath(logo), data);
+      } else this.copies.set(logo.id, data);
+    } catch (e) {
+      return { ok: false, message: `No pude guardar una copia del logo: ${(e as Error).message}` };
+    }
+    const before = this.brand.logo;
+    this.brand = { ...this.brand, logo };
+    this.write();
+    if (before) this.dropLogo(before);
+    return { ok: true, logo: structuredClone(logo) };
+  }
+
+  /** The copy of the logo, with what it is; null if there is none or it is gone. */
+  logoData(): { kind: LogoKind; data: Uint8Array } | null {
+    const logo = this.brand.logo;
+    if (!logo) return null;
+    if (!this.dir) {
+      const data = this.copies.get(logo.id);
+      return data ? { kind: logo.kind, data } : null;
+    }
+    try {
+      return { kind: logo.kind, data: new Uint8Array(fs.readFileSync(this.logoPath(logo))) };
+    } catch {
+      return null;
+    }
+  }
+
+  /** «Quitar logo»: the copy goes; colors and font stay. */
+  removeLogo(): boolean {
+    const logo = this.brand.logo;
+    if (!logo) return false;
+    this.brand = { ...this.brand, logo: null };
+    this.write();
+    this.dropLogo(logo);
+    return true;
   }
 
   /** «Tú»: the fields, as they come (cleaned); the documents stay. */
@@ -182,12 +255,22 @@ export class ProfileFile {
     return true;
   }
 
-  /** «Borrar mi perfil»: the file, the copies and everything in memory. */
+  /** «Borrar mi perfil»: the file, the copies, the brand and its logo, and everything in memory. */
   clear(): void {
     this.profile = structuredClone(EMPTY_PROFILE);
+    this.brand = structuredClone(EMPTY_BRAND);
     this.copies.clear();
     if (this.dir) fs.rmSync(this.dir, { recursive: true, force: true });
     if (this.file) fs.rmSync(this.file, { force: true });
+  }
+
+  private logoPath(logo: BrandLogo): string {
+    return path.join(this.dir!, `${logo.id}.${logo.kind}`);
+  }
+
+  private dropLogo(logo: BrandLogo): void {
+    this.copies.delete(logo.id);
+    if (this.dir) fs.rmSync(this.logoPath(logo), { force: true });
   }
 
   private copyPath(doc: ProfileDoc): string {
@@ -204,6 +287,6 @@ export class ProfileFile {
   }
 
   private write(): void {
-    if (this.file) writeJson(this.file, this.profile);
+    if (this.file) writeJson(this.file, { ...this.profile, marca: this.brand });
   }
 }

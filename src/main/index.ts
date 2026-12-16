@@ -18,6 +18,14 @@
 //   --objetivo="texto"     with --test-audio: the goal the meeting starts with (Phase 10a)
 //   --brief                with --test-audio --reunion: when the meeting ends, presses «Generar brief» (Phase 9) and
 //                          waits for it, before the export; the summary says what it cost and what it found
+//   --exportar-pdf         with --brief: then «Exportar PDF» (Phase 10b), to <folder>/descargas; the summary gives the
+//                          file, its size and its pages
+//   --logo=archivo.png     with --test-audio or --pdf-de-prueba: the logo of the brand (PNG or SVG), in memory; the
+//                          colors and the font go in the profile of --perfil, under «marca»
+//   --pdf-de-prueba=<folder>  only «Exportar PDF», with no audio, Groq or Claude: the newest meeting with a brief of a
+//                          copy of <folder>/pista-prueba.db (an earlier run), to <folder>/descargas; the summary goes to
+//                          <folder>/resultado-pdf.json. It does not take the single-instance lock nor read the user's
+//                          files, so it runs with Pista open
 //   --capturable         development only: lets screenshots see the overlay (for documentation)
 //   --bienvenida           opens the welcome again, even if it was already done
 //   --al-iniciar           Windows opened it at sign-in: starts hidden, with no meeting (tray.ts)
@@ -43,8 +51,21 @@ import { cleanTranscript } from '../stt/filters';
 import { checkGroqKey, GROQ_WARM_URL, GroqError, transcribeGroq } from '../stt/groq';
 import { words } from '../stt/text';
 import { Transcriber } from '../stt/transcriber';
-import { briefInput, cleanGoal, deleteMeeting, exportMeeting, listMeetings, meetingDetail, searchMeetings, updateMeeting } from '../store/central';
-import { carryDraft, NotesDraft, PrefsFile, ProfileFile, type ProfileFields } from '../store/local';
+import {
+  briefInput,
+  cleanGoal,
+  deleteMeeting,
+  exportMeeting,
+  exportName,
+  listMeetings,
+  meetingDetail,
+  saveExport,
+  searchMeetings,
+  updateMeeting,
+} from '../store/central';
+import { carryDraft, NotesDraft, PrefsFile, ProfileFile, type BrandPatch, type ProfileFields } from '../store/local';
+import { logoDataUrl } from '../shared/brand';
+import { sheetHtml, sheetModel } from '../shared/sheet';
 import { docKind, profileChars, usedProfile } from '../shared/profile';
 import { Store } from '../store/store';
 import { countNotes, NOTE_SECTIONS, parseNotes } from '../shared/notes';
@@ -52,6 +73,7 @@ import { parseBrief, participantOffers, SHEET_SECTIONS, sheetSection } from '../
 import type {
   CentralResult,
   EngineCommand,
+  ExportResult,
   EngineConfig,
   EngineEvent,
   KeyResult,
@@ -75,6 +97,10 @@ import { createTray, refreshTray, STARTUP_ARG } from './tray';
 
 const arg = (k: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const testDir = arg('test-audio');
+/** --pdf-de-prueba: only «Exportar PDF» from the base of an earlier run (Phase 10b). */
+const pdfTestDir = testDir ? undefined : arg('pdf-de-prueba');
+/** A test of either kind: it never reads nor writes the user's files. */
+const isolated = !!testDir || !!pdfTestDir;
 const exitAfterTest = process.argv.includes('--exit-after-test');
 /** Test mode: the seconds of the test audio at which «Sugerir» is pressed. */
 const suggestAt = (arg('sugerir-en') ?? '')
@@ -113,19 +139,20 @@ if (!fs.existsSync(dataDir) && fs.existsSync(oldDataDir)) {
 }
 app.setPath('userData', fs.existsSync(dataDir) || !fs.existsSync(oldDataDir) ? dataDir : oldDataDir);
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-if (!app.requestSingleInstanceLock()) app.quit();
+// The PDF test touches nothing of the user's, so it runs beside the Pista that is open.
+if (!pdfTestDir && !app.requestSingleInstanceLock()) app.quit();
 
 // Next to pista.db (Phase 7): the switch of the note-taker and the draft of «Mis notas» before ▶. The test mode keeps
 // both in memory, so it never touches the user's files.
-const prefs = new PrefsFile(testDir ? null : path.join(app.getPath('userData'), 'preferencias.json'));
+const prefs = new PrefsFile(isolated ? null : path.join(app.getPath('userData'), 'preferencias.json'));
 if (testDir) prefs.set({ annotator: process.argv.includes('--anotador') });
-const draft = new NotesDraft(testDir ? null : path.join(app.getPath('userData'), 'borrador-notas.json'));
+const draft = new NotesDraft(isolated ? null : path.join(app.getPath('userData'), 'borrador-notas.json'));
 if (testDir && arg('mis-notas')) draft.set(arg('mis-notas')!);
 
 // The profile (Phase 10a): perfil.json and the folder «perfil» with the copies of its documents. The test mode keeps it
-// in memory, starting from --perfil=archivo.json if given.
+// in memory, starting from --perfil=archivo.json if given (with its brand under «marca», and --logo).
 function testProfile(): unknown {
-  const file = testDir ? arg('perfil') : undefined;
+  const file = isolated ? arg('perfil') : undefined;
   if (!file) return undefined;
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -134,9 +161,17 @@ function testProfile(): unknown {
     return undefined;
   }
 }
-const profileFile = testDir
+const profileFile = isolated
   ? new ProfileFile(null, null, testProfile())
   : new ProfileFile(path.join(app.getPath('userData'), 'perfil.json'), path.join(app.getPath('userData'), 'perfil'));
+if (isolated && arg('logo')) {
+  try {
+    const r = profileFile.setLogo(arg('logo')!, new Uint8Array(fs.readFileSync(arg('logo')!)), Date.now());
+    console.log('[pista]', r.ok ? `logo de prueba: ${r.logo.kind}, ${r.logo.bytes} bytes` : `logo de prueba rechazado: ${r.message}`);
+  } catch (err) {
+    console.log('[pista]', `no pude leer el logo de prueba:`, (err as Error).message);
+  }
+}
 
 let overlay: BrowserWindow | null = null;
 let engine: BrowserWindow | null = null;
@@ -346,7 +381,8 @@ const briefMaker = new BriefMaker(null, {
       `brief de la reunión ${meetingId}: ${r.ms} ms, ${r.costUsd.toFixed(5)} USD` +
         (r.omitted ? `, sin ${r.omitted} frases del medio` : '') +
         (r.cut ? ' (cortado en su tope)' : '') +
-        (r.droppedNames.length ? `; nombres que no se dijeron, descartados: ${r.droppedNames.join(', ')}` : ''),
+        (r.droppedNames.length ? `; nombres que no se dijeron, descartados: ${r.droppedNames.join(', ')}` : '') +
+        (r.droppedTitle ? `; título con la empresa del perfil, descartado: «${r.droppedTitle}»` : ''),
     );
     notifyCentral();
   },
@@ -1052,6 +1088,8 @@ async function probeCentral() {
 const TEST_IDLE_WAIT_MS = 45_000;
 /** --brief: «Generar brief» when the test meeting ends, waiting this long at most. */
 const wantBrief = process.argv.includes('--brief');
+/** --exportar-pdf: «Exportar PDF» after the brief (Phase 10b). */
+const wantPdf = wantBrief && process.argv.includes('--exportar-pdf');
 const BRIEF_TEST_WAIT_MS = 90_000;
 
 async function finishTest() {
@@ -1118,10 +1156,14 @@ async function finishTest() {
       participantes: made?.participants ?? null,
       participantesOfrecidos: made ? participantOffers(made.participants, guests) : null,
       nombresDescartados: run?.droppedNames ?? null,
+      tituloDescartado: run?.droppedTitle ?? null,
       secciones: made ? Object.fromEntries(SHEET_SECTIONS.map((s) => [s, sheetSection(made, s).length])) : null,
       texto: doc?.body ?? null,
     };
   }
+  // «Exportar PDF» (Phase 10b), after the brief, to the same folder as the .md.
+  const pdfSummary =
+    wantPdf && saved && saved.id > 0 ? await pdfResult(await exportBriefPdf(saved.id, path.join(testDir!, 'descargas'))) : null;
   // The Central with the meeting just saved (Phase 8): it is in the list, it opens whole, and it exports to .md.
   const exported = saved && store && saved.id > 0 ? exportMeeting(store, saved.id, path.join(testDir!, 'descargas')) : null;
   const md = exported?.ok ? fs.readFileSync(exported.file, 'utf8') : '';
@@ -1194,6 +1236,7 @@ async function finishTest() {
     foco: focusProbe,
     central: centralSummary,
     brief: briefSummary,
+    pdf: pdfSummary,
     // false: the test closed with transcriptions still waiting (Groq at its limit, or no network).
     transcripcionAlDia: idle,
   };
@@ -1222,6 +1265,7 @@ async function finishTest() {
         : `brief: NO quedó en la base (${b.problema ?? b.pedido})`,
     );
   }
+  if (pdfSummary) log(pdfSummary.ok ? `pdf: ${pdfSummary.archivo}, ${pdfSummary.bytes} bytes, ${pdfSummary.paginas} página(s)` : `pdf: NO (${pdfSummary.problema})`);
   log(`resumen en ${out}`);
   app.quit();
 }
@@ -1483,6 +1527,116 @@ function wireCentral() {
     if (r.ok) log(`reunión ${idOf(id)} exportada a ${r.file}`);
     return r;
   });
+  // «Exportar PDF» (Phase 10b): also to Downloads with no dialog, and nothing is sent anywhere.
+  ipcMain.handle('central:export-pdf', async (_e, id: unknown) => {
+    const r = await exportBriefPdf(idOf(id), testDir ? path.join(testDir, 'descargas') : app.getPath('downloads'));
+    if (r.ok) log(`brief de la reunión ${idOf(id)} exportado a ${r.file}`);
+    return r;
+  });
+}
+
+// ---- «Exportar PDF» (Phase 10b, entry 117): the sheet of the brief with the brand, printed by Chromium. ----
+
+/** One PDF at a time: a second press while one is being made waits for it. */
+let pdfQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * The sheet of the brief as a PDF in `dir`, with the name of the .md and «.pdf». A hidden window of its own, with no
+ * scripts and no preload, loads the sheet (shared/sheet.ts) from a temporary file and Chromium prints it
+ * (webContents.printToPDF): no dependencies, the fonts are the system's and go embedded, and nothing leaves the
+ * computer. The window is never shown, so it is not on a shared screen either.
+ */
+function exportBriefPdf(id: number, dir: string): Promise<ExportResult> {
+  const job = pdfQueue.then(() => makeBriefPdf(id, dir));
+  pdfQueue = job.catch(() => undefined);
+  return job;
+}
+
+async function makeBriefPdf(id: number, dir: string): Promise<ExportResult> {
+  let m: MeetingDetail | null = null;
+  try {
+    m = store ? meetingDetail(store, id, state.meeting?.id ?? null) : null;
+  } catch (err) {
+    log('pdf: no pude leer la reunión:', (err as Error).message);
+    return { ok: false, message: 'No pude leer la base de reuniones.' };
+  }
+  if (!m) return { ok: false, message: 'Esa reunión ya no está en este computador.' };
+  if (m.live) return { ok: false, message: 'La reunión sigue en curso: el brief se arma cuando termina.' };
+  const brief = m.brief ? parseBrief(m.brief.text).brief : null;
+  if (!brief) return { ok: false, message: 'Esta reunión todavía no tiene brief: pulsa «Generar brief».' };
+  const logo = profileFile.logoData();
+  const html = sheetHtml(sheetModel(m, brief, profileFile.getBrand(), profileFile.get()), logo ? logoDataUrl(logo.kind, logo.data) : null);
+  let tmp: string | null = null;
+  let win: BrowserWindow | null = null;
+  try {
+    // A file, not a data: URL: with a logo of 2 MB the page passes the length a URL may have.
+    tmp = fs.mkdtempSync(path.join(app.getPath('temp'), 'pista-pdf-'));
+    const page = path.join(tmp, 'brief.html');
+    fs.writeFileSync(page, html);
+    win = new BrowserWindow({
+      show: false,
+      skipTaskbar: true,
+      width: 794,
+      height: 1123,
+      webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+    });
+    // Nothing in the sheet opens or goes anywhere.
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', (e) => e.preventDefault());
+    await win.loadFile(page);
+    const pdf = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
+    return saveExport(dir, exportName(m.title, m.startedAt).replace(/\.md$/, ''), 'pdf', pdf);
+  } catch (err) {
+    log('pdf: no pude armarlo:', (err as Error).message);
+    return { ok: false, message: `No pude armar el PDF: ${(err as Error).message}` };
+  } finally {
+    win?.destroy();
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** What the test summary says of a PDF: the file, its size and its pages (counted in the file, without a reader). */
+async function pdfResult(r: ExportResult) {
+  if (!r.ok) return { ok: false as const, problema: r.message };
+  const bytes = fs.readFileSync(r.file);
+  const text = bytes.toString('latin1');
+  return {
+    ok: true as const,
+    archivo: r.file,
+    bytes: bytes.length,
+    esPdf: text.startsWith('%PDF-'),
+    paginas: (text.match(/\/Type\s*\/Page[^s]/g) ?? []).length,
+    marca: profileFile.getBrand(),
+    // The fonts the PDF carries inside (a subset of each), by their name.
+    fuentes: [...new Set((text.match(/\/FontName\s*\/[A-Z]{6}\+([^\s/]+)/g) ?? []).map((f) => f.replace(/.*\+/, '')))],
+  };
+}
+
+/** --pdf-de-prueba: «Exportar PDF» of the newest meeting with a brief in a copy of an earlier run's base, and quit. */
+async function runPdfTest(folder: string) {
+  const out = path.join(folder, 'resultado-pdf.json');
+  const tmp = fs.mkdtempSync(path.join(app.getPath('temp'), 'pista-pdf-prueba-'));
+  let result: unknown;
+  try {
+    const copy = path.join(tmp, 'pista.db');
+    fs.copyFileSync(path.join(folder, 'pista-prueba.db'), copy);
+    store = new Store(copy);
+    const withBrief = listMeetings(store, null).find((m) => store!.latestDocument(m.id, 'brief'));
+    if (!withBrief) result = { ok: false, problema: 'La base no tiene ninguna reunión con brief.' };
+    else {
+      const t0 = Date.now();
+      const r = await exportBriefPdf(withBrief.id, path.join(folder, 'descargas'));
+      result = { reunion: withBrief.title, ms: Date.now() - t0, ...(await pdfResult(r)) };
+    }
+  } catch (err) {
+    result = { ok: false, problema: (err as Error).message };
+  }
+  store?.close();
+  store = null;
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.writeFileSync(out, JSON.stringify(result, null, 2));
+  log('pdf de prueba:', JSON.stringify(result));
+  app.exit(0);
 }
 
 // ---- The profile (Phase 10a, entries 115 and 119): the module Perfil, its documents and «Resumir». ----
@@ -1497,6 +1651,7 @@ const profileView = (): ProfileView => ({
   busy: [...summarizing.keys()],
   problems: Object.fromEntries(summaryProblems),
   hasBrain: !!brain,
+  brand: profileFile.getBrand(),
 });
 
 /** The profile changed: the module reads again, and the meeting in progress uses it from the next request. */
@@ -1598,6 +1753,46 @@ function wireProfile() {
       return FAIL('quitar el archivo', err);
     }
   });
+  // Marca (Phase 10b): kept in perfil.json, apart from the profile. It never goes to Claude.
+  ipcMain.handle('profile:set-brand', (_e, patch: BrandPatch | undefined): ProfileResult => {
+    try {
+      const p = patch && typeof patch === 'object' ? patch : {};
+      profileFile.setBrand({
+        ...(typeof p.main === 'string' ? { main: p.main } : {}),
+        ...(typeof p.accent === 'string' ? { accent: p.accent } : {}),
+        ...(typeof p.font === 'string' ? { font: p.font } : {}),
+      });
+      toOverlay({ type: 'profile-changed' });
+      return { ok: true };
+    } catch (err) {
+      return FAIL('guardar la marca', err);
+    }
+  });
+  ipcMain.handle('profile:set-logo', (_e, name: unknown, data: unknown): ProfileResult => {
+    if (!(data instanceof Uint8Array)) return { ok: false, message: 'No pude leer el archivo.' };
+    try {
+      const r = profileFile.setLogo(typeof name === 'string' ? name : '', data, Date.now());
+      if (!r.ok) return r;
+      log(`marca: logo ${r.logo.kind}, ${Math.round(r.logo.bytes / 1024)} KB`);
+      toOverlay({ type: 'profile-changed' });
+      return { ok: true };
+    } catch (err) {
+      return FAIL('guardar el logo', err);
+    }
+  });
+  ipcMain.handle('profile:remove-logo', (): ProfileResult => {
+    try {
+      profileFile.removeLogo();
+      toOverlay({ type: 'profile-changed' });
+      return { ok: true };
+    } catch (err) {
+      return FAIL('quitar el logo', err);
+    }
+  });
+  ipcMain.handle('profile:logo', (): string | null => {
+    const logo = profileFile.logoData();
+    return logo ? logoDataUrl(logo.kind, logo.data) : null;
+  });
   ipcMain.handle('profile:clear', (): ProfileResult => {
     for (const a of summarizing.values()) a.abort();
     summarizing.clear();
@@ -1678,6 +1873,7 @@ function wireShortcuts() {
 }
 
 app.whenReady().then(() => {
+  if (pdfTestDir) return void runPdfTest(pdfTestDir);
   // A second copy only hands over to the first one (second-instance) and quits: it must not touch the base, where
   // closing «orphan» meetings would close the one in progress.
   if (!app.hasSingleInstanceLock()) return;
@@ -1734,4 +1930,5 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   store?.close();
 });
-app.on('window-all-closed', () => app.quit());
+// The PDF test closes its hidden window before writing its summary: it quits on its own.
+app.on('window-all-closed', () => !pdfTestDir && app.quit());

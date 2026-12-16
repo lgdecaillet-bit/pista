@@ -1,4 +1,5 @@
 // Messages between the main process, the hidden audio engine window and the overlay.
+import type { Brand, BrandFont } from './brand';
 import type { Profile } from './profile';
 export type Speaker = 'yo' | 'ellos';
 
@@ -142,6 +143,8 @@ export interface CentralApi {
   delete(id: number): Promise<CentralResult>;
   /** Writes the meeting as .md in the Downloads folder, without a dialog (a dialog would show in a shared screen). */
   export(id: number): Promise<ExportResult>;
+  /** «Exportar PDF» (Phase 10b): the sheet of the brief, with the brand, as a PDF in Downloads. Nothing is sent. */
+  exportPdf(id: number): Promise<ExportResult>;
   /** «Generar brief» or «Regenerar» (entry 108): only now does the meeting go to Claude. ok means it started; the brief
    *  arrives later, with `central-changed`. */
   brief(id: number): Promise<CentralResult>;
@@ -210,6 +213,8 @@ export interface ProfileView {
   problems: Record<string, string>;
   /** There is a key of Claude: «Resumir» works. */
   hasBrain: boolean;
+  /** The brand of the briefs (Phase 10b), without the logo's bytes (those come with logo()). */
+  brand: Brand;
 }
 
 export type ProfileResult = { ok: true } | { ok: false; message: string };
@@ -227,8 +232,16 @@ export interface ProfileApi {
   /** The summary, fixed by the user. */
   setSummary(id: string, text: string): Promise<ProfileResult>;
   removeDoc(id: string): Promise<ProfileResult>;
-  /** «Borrar mi perfil», already confirmed. */
+  /** «Borrar mi perfil», already confirmed: the brand and its logo go too. */
   clear(): Promise<ProfileResult>;
+  /** Marca (Phase 10b): the colors and the font. */
+  setBrand(patch: { main?: string; accent?: string; font?: BrandFont }): Promise<ProfileResult>;
+  /** A logo dropped or chosen: its bytes; main checks that it is a PNG or an SVG. */
+  setLogo(name: string, data: Uint8Array): Promise<ProfileResult>;
+  /** «Quitar logo». */
+  removeLogo(): Promise<ProfileResult>;
+  /** The logo as a data: URL, to show it with <img>; null if there is none. */
+  logo(): Promise<string | null>;
 }
 
 export interface OverlayApi {

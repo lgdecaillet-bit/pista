@@ -42,6 +42,8 @@ export function Settings(props: {
   const t = props.target;
   const openMeeting = useMemo(() => (t?.meetingId !== undefined ? { meetingId: t.meetingId, n: t.n } : null), [t]);
   const editKey = useMemo(() => (t?.key ? { key: t.key, n: t.n } : null), [t]);
+  // «Perfil › Marca» from the sheet of the Central (Phase 10b): Perfil opens on that tab.
+  const [brandAsked, setBrandAsked] = useState(0);
   return (
     <aside className="settings glass" aria-label="Ajustes" style={{ height: props.height }}>
       <nav className="s-nav" role="tablist" aria-label="Módulos de los ajustes" aria-orientation="vertical">
@@ -75,9 +77,11 @@ export function Settings(props: {
             target={openMeeting}
             liveId={props.state.meeting?.id ?? null}
             connectClaude={props.connectClaude}
+            profileTick={props.profileTick}
+            openBrand={() => (setBrandAsked((n) => n + 1), props.setModule('perfil'))}
           />
         ) : module === 'perfil' ? (
-          <Perfil tick={props.profileTick} connectClaude={props.connectClaude} />
+          <Perfil tick={props.profileTick} connectClaude={props.connectClaude} brandAsked={brandAsked} />
         ) : (
           <Conexiones state={props.state} editFirst={editKey} />
         )}

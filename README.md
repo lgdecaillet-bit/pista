@@ -32,7 +32,7 @@ Pista se queda a un costado de la pantalla mientras hablas por Meet, Zoom, Teams
 6. **Guarda cada reunión en tu computador**, con su transcripción, sus sugerencias y sus notas. No se sube a ningún lado.
 7. **Arma el brief** de una reunión que terminó, si lo pides con **Generar brief** en la Central: un resumen sencillo
    con los puntos clave, las decisiones, los compromisos de cada quien y las preguntas que quedaron abiertas, listo para
-   copiar y pegar.
+   copiar y pegar, o para guardar como PDF con tu logo, tus colores y tu letra.
 
 Su ventanita no aparece cuando compartes pantalla ni en las grabaciones. Solo tú la ves.
 
@@ -107,14 +107,16 @@ el texto, directo a Claude.
 - Para mover la ventanita, arrastra su barra. La esfera abre los ajustes al lado, con tres partes:
   - **Central**: tus reuniones guardadas. Buscas en títulos, invitados y transcripciones, y abres una para ver su
     brief, su transcripción, tus notas, las de Pista y las sugerencias. En la pestaña **Brief**, **Generar brief** le pide
-    a Claude un resumen de la reunión; **Copiar brief** lo deja listo para pegar y **Regenerar** arma otro en su lugar.
-    Ahí también le cambias el título y el objetivo, le agregas invitados, la
+    a Claude un resumen de la reunión; **Copiar brief** lo deja listo para pegar, **Exportar PDF** lo guarda como una
+    hoja en tu carpeta Descargas (con tu marca, si la pusiste) y **Regenerar** arma otro en su lugar. Ahí también le cambias el título y el objetivo, le agregas invitados, la
     exportas a un archivo `.md` en tu carpeta Descargas o la borras. La reunión en curso sale arriba.
   - **Perfil**: quién eres, para que Pista sugiera con tus datos. En **Tú** eliges si lo usas para el trabajo o para tu
     vida personal, y escribes tu nombre, qué ofreces, tus clientes, el tono y lo que Pista debe saber. En
     **Documentos** sueltas un PDF, un Word o un texto: un texto corto va tal cual; lo demás se usa cuando pulsas
     **Resumir** y Claude lo resume (el resumen se puede corregir). Todo es opcional, y va a Claude solo dentro de
-    Sugerir, el anotador y el brief.
+    Sugerir, el anotador y el brief. En **Marca** subes tu logo (PNG o SVG, hasta 2 MB), eliges dos colores y una
+    letra, y ves cómo queda la hoja del brief. La marca se usa solo en esa hoja y en el PDF: nunca va a Claude. Si un
+    color se lee mal sobre blanco, Pista usa uno más oscuro del mismo tono.
   - **Conexiones**: tus claves de Groq y de Claude, los atajos y la privacidad.
 
   <kbd>Esc</kbd> o **Cerrar** los cierra. Como la ventanita, no salen cuando compartes pantalla. Al terminar una reunión,
@@ -150,6 +152,13 @@ npm start
 - Con `--brief`, la prueba con audio también pide el brief al terminar y lo deja en el resultado.
 - `--perfil=archivo.json` le da a la prueba con audio un perfil de ejemplo (no toca el tuyo) y `--objetivo="…"`, el
   objetivo de la reunión.
+- `--exportar-pdf`, junto con `--brief`, también guarda el brief en PDF al terminar y deja su archivo, su peso y sus
+  páginas en el resultado. `--logo=archivo.png` (o `.svg`) le agrega un logo al perfil de ejemplo.
+- `--pdf-de-prueba=carpeta` arma solo el PDF del último brief guardado en `carpeta/pista-prueba.db` (una copia, sin
+  audio ni claves), con el `--perfil` y el `--logo` que le pases, y deja `carpeta/resultado-pdf.json`.
+- `test/sim/brief.sim.ts` pide el brief a Claude de verdad sobre un resultado guardado y revisa que el título y el
+  resumen no traigan datos del perfil que no se dijeron (cómo correrlo está al inicio del archivo; gasta menos de un
+  centavo por vuelta).
 - `--bienvenida` vuelve a mostrar la bienvenida. `--capturable` (solo en desarrollo) deja que las capturas de
   pantalla vean la ventanita.
 
@@ -164,7 +173,8 @@ envía nada. A Claude va texto solo cuando pulsas Sugerir y, si prendiste el ano
 reunión, cuando pulsas Generar brief en la Central y cuando pulsas Resumir en un documento del Perfil. Tu Perfil y el
 objetivo van solo dentro de esos pedidos. Las reuniones, sus notas y sus briefs se guardan solo en tu computador, en
 `%APPDATA%\pista\pista.db`, y cada una se borra desde la Central; el Perfil, en `%APPDATA%\pista\perfil.json` y la
-carpeta `perfil`, y se borra con **Borrar mi perfil**.
+carpeta `perfil`, y se borra con **Borrar mi perfil**. La marca de tus briefs (logo, colores y letra) se queda en tu
+computador y no se envía; **Exportar PDF** guarda la hoja en Descargas sin enviarla.
 Todo el detalle está en la [política de privacidad](PRIVACIDAD.md).
 
 ## Licencia

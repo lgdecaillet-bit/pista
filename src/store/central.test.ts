@@ -13,6 +13,7 @@ import {
   listMeetings,
   meetingDetail,
   meetingMarkdown,
+  saveExport,
   searchMeetings,
   updateMeeting,
 } from './central';
@@ -364,5 +365,22 @@ describe('Central: exportar a .md', () => {
     expect(fs.readFileSync(first.file, 'utf8')).toBe(meetingMarkdown(store, a));
     expect(exportMeeting(store, 999, out).ok).toBe(false);
     expect(exportName('¡¡¡', T0)).toBe('2026-12-15-reunion.md');
+  });
+});
+
+describe('Central: el PDF va junto al .md (Fase 10b)', () => {
+  it('lleva el nombre del .md con «.pdf» y nunca pisa otro archivo', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pista-pdf-'));
+    try {
+      const base = exportName('Propuesta a Distribuidora del Sur', new Date(2026, 11, 14, 15, 0).getTime()).replace(/\.md$/, '');
+      const pdf = new Uint8Array(Buffer.from('%PDF-1.4 de prueba'));
+      const a = saveExport(dir, base, 'pdf', pdf);
+      const b = saveExport(dir, base, 'pdf', pdf);
+      expect(a).toMatchObject({ ok: true, name: '2026-12-14-propuesta-a-distribuidora-del-sur.pdf' });
+      expect(b).toMatchObject({ ok: true, name: '2026-12-14-propuesta-a-distribuidora-del-sur-2.pdf' });
+      expect(fs.readFileSync(path.join(dir, '2026-12-14-propuesta-a-distribuidora-del-sur.pdf'), 'latin1')).toBe('%PDF-1.4 de prueba');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

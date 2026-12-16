@@ -201,15 +201,22 @@ export function exportMeeting(store: Store, id: number, dir: string): ExportResu
   const md = meetingMarkdown(store, id);
   const m = store.meeting(id);
   if (md === null || !m) return { ok: false, message: GONE };
-  const base = exportName(m.title, m.startedAt).replace(/\.md$/, '');
+  return saveExport(dir, exportName(m.title, m.startedAt).replace(/\.md$/, ''), 'md', md);
+}
+
+/**
+ * Writes `data` as «base.ext» in `dir`, never over another file: «base-2.ext» if the name is taken. The .md and the
+ * PDF of a meeting (Phase 10b) share the name, so they sit together in Downloads.
+ */
+export function saveExport(dir: string, base: string, ext: string, data: string | Uint8Array): ExportResult {
   try {
     fs.mkdirSync(dir, { recursive: true });
     for (let n = 1; n < 100; n++) {
-      const name = n === 1 ? `${base}.md` : `${base}-${n}.md`;
+      const name = n === 1 ? `${base}.${ext}` : `${base}-${n}.${ext}`;
       const file = path.join(dir, name);
       try {
         // 'wx': fails if the file is there, so nothing is ever overwritten.
-        fs.writeFileSync(file, md, { flag: 'wx' });
+        fs.writeFileSync(file, data, { flag: 'wx' });
         return { ok: true, file, name, folder: dir };
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
