@@ -71,7 +71,9 @@ Write-Host '  Pista no escucha hasta que pulsas el botón de empezar la reunión
 Write-Host '  y el texto a Claude, con tus propias claves, sin pasar por ningún servidor de Plogy. Las reuniones'
 Write-Host '  y sus notas se guardan solo en este computador, en %APPDATA%\pista\pista.db. Si prendes el'
 Write-Host '  anotador IA, que viene apagado, también manda el texto a Claude cada cierto tiempo. El brief'
-Write-Host '  de una reunión va a Claude solo cuando lo pides con «Generar brief», en la Central.'
+Write-Host '  de una reunión va a Claude solo cuando lo pides con «Generar brief», en la Central. Tu perfil,'
+Write-Host '  si lo escribes, va solo dentro de esos pedidos; la marca de tus briefs y los PDF que exportas'
+Write-Host '  se quedan en este computador.'
 Write-Host "  Política de privacidad: https://github.com/$repo/blob/main/PRIVACIDAD.md"
 Write-Host ''
 }
