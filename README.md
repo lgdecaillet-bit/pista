@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/portada-oscura.png">
-  <img src="docs/readme/portada.png" width="830" alt="Pista, de Plogy. Te dice qué responder en tus reuniones. Al lado, la ventanita de Pista durante una llamada: arriba, qué decir; abajo, lo que dijo cada parte.">
+  <img src="docs/readme/portada.png" width="830" alt="Pista, de Plogy. Te dice qué responder en tus reuniones: escucha la llamada y, cuando pulsas Sugerir, te muestra qué decir. Al lado, la ventanita de Pista durante una reunión en modo General: arriba, la barra con el botón Sugerir; después, el objetivo, la pregunta que te hicieron y qué decir; abajo, lo que dijo cada parte.">
 </picture>
 
 <br><br>
@@ -27,7 +27,8 @@ Pista se queda a un costado de la pantalla mientras hablas por Meet, Zoom, Teams
    **Perfil**, usa el tuyo.
 4. **Sabe quién eres y a qué vas**: en el **Perfil** escribes qué ofreces, tus precios y tus reglas, y agregas PDF o
    Word que Claude resume una vez. Al pulsar ▶ eliges el modo de la reunión, **General** o **Consultoría**, y anotas el
-   objetivo, si quieres. Cada modo puede llevar tu contexto: lo que Pista debe tener en cuenta en ese tipo de reunión.
+   objetivo, si quieres. Cada modo puede llevar tu contexto: lo que Pista debe tener en cuenta al sugerir en ese tipo
+   de reunión.
 5. **Toma notas**: las tuyas, en un cuaderno que Pista tiene en cuenta al sugerir, y, si lo prendes, las de un
    anotador IA que ordena la reunión según el modo: en **General**, los temas, los datos, lo que falta confirmar y los
    próximos pasos; en **Consultoría**, la situación, los dolores, los datos, las hipótesis, lo que falta confirmar y los
@@ -94,8 +95,8 @@ el texto, directo a Claude.
   <kbd>M</kbd>): Pista te pregunta qué quieres lograr. Arriba eliges el modo: viene siempre **General**; si es una
   consultoría, elige **Consultoría**. Escribe el objetivo y pulsa **Empezar** (o <kbd>Enter</kbd>), o
   **Empezar sin objetivo**. El objetivo se cambia durante la reunión, arriba en **En vivo**, donde también se ve el
-  modo; el modo no se cambia con la reunión en curso. Al final pulsa **Terminar**, abajo en la ventanita, y confírmalo: la reunión queda guardada. Si sales de
-  Pista con la reunión abierta, se termina y se guarda sola.
+  modo; el modo no se cambia con la reunión en curso. Al final pulsa **Terminar**, abajo en la ventanita, y confírmalo:
+  la reunión queda guardada. Si sales de Pista con la reunión abierta, se termina y se guarda sola.
 - <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>H</kbd> muestra u oculta la ventanita.
 - **Sugerir** (el botón naranja de la barra, o <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>): cuando te pregunten algo,
   Pista lee lo último de la reunión y te muestra qué te preguntaron y qué decir. Solo sugiere cuando lo pides. Con ‹ ›
@@ -113,8 +114,9 @@ el texto, directo a Claude.
   - **Central**: tus reuniones guardadas. Buscas en títulos, invitados y transcripciones, y abres una para ver su
     brief, su transcripción, tus notas, las de Pista y las sugerencias. En la pestaña **Brief**, **Generar brief** le pide
     a Claude un resumen de la reunión; **Copiar brief** lo deja listo para pegar, **Exportar PDF** lo guarda como una
-    hoja en tu carpeta Descargas (con tu marca, si la pusiste) y **Regenerar** arma otro en su lugar. Ahí también le cambias el título y el objetivo, le agregas invitados, la
-    exportas a un archivo `.md` en tu carpeta Descargas o la borras. La reunión en curso sale arriba.
+    hoja en tu carpeta Descargas (con tu marca, si la pusiste) y **Regenerar** arma otro en su lugar. Ahí también le
+    cambias el título y el objetivo, le agregas invitados, la exportas a un archivo `.md` en tu carpeta Descargas o la
+    borras. Cada reunión muestra su modo. La reunión en curso sale arriba.
   - **Perfil**: quién eres, para que Pista sugiera con tus datos. En **Tú** eliges si lo usas para el trabajo o para tu
     vida personal, y escribes tu nombre, qué ofreces, tus clientes, el tono y lo que Pista debe saber. En
     **Documentos** sueltas un PDF, un Word o un texto: un texto corto va tal cual; lo demás se usa cuando pulsas
@@ -153,7 +155,8 @@ npm install
 npm start
 ```
 
-- `npm test`: pruebas del corte de frases, filtros, eco, cola de transcripción, cerebro, notas, el brief y la Central.
+- `npm test`: pruebas del corte de frases, filtros, eco, cola de transcripción, cerebro, notas, el brief, la Central,
+  el Perfil, la marca y los modos.
 - `npm run typecheck`
 - `npm run dist`: arma `dist/Pista-Windows.zip`.
 - `npm run fixtures`: arma `test/fixtures/yo.wav` y `ellos.wav` (una conversación con eco simulado) a partir de
@@ -171,7 +174,8 @@ npm start
   audio ni claves), con el `--perfil` y el `--logo` que le pases, y deja `carpeta/resultado-pdf.json`.
 - `test/sim/brief.sim.ts` pide el brief a Claude de verdad sobre un resultado guardado y revisa que el título y el
   resumen no traigan datos del perfil que no se dijeron (cómo correrlo está al inicio del archivo; gasta menos de un
-  centavo por vuelta).
+  centavo por vuelta). `test/sim/perfil.sim.ts` mide cuánto le suman a Sugerir el perfil, el objetivo y el contexto
+  de un modo, y `test/sim/notas.sim.ts` revisa que el anotador no anote lo que nadie dijo. Tampoco usan Groq.
 - `--bienvenida` vuelve a mostrar la bienvenida. `--capturable` (solo en desarrollo) deja que las capturas de
   pantalla vean la ventanita.
 
@@ -183,11 +187,12 @@ descarga apunta siempre a la última.
 
 Pista no tiene servidor propio. El audio va a Groq y el texto a Claude, con tus claves, y sin reunión o en pausa no se
 envía nada. A Claude va texto solo cuando pulsas Sugerir y, si prendiste el anotador IA, cada cierto tiempo durante la
-reunión, cuando pulsas Generar brief en la Central y cuando pulsas Resumir en un documento del Perfil. Tu Perfil, el
-objetivo y el contexto de cada modo van solo dentro de esos pedidos. Las reuniones, sus notas y sus briefs se guardan solo en tu computador, en
-`%APPDATA%\pista\pista.db`, y cada una se borra desde la Central; el Perfil, en `%APPDATA%\pista\perfil.json` y la
-carpeta `perfil`, y se borra con **Borrar mi perfil**; el contexto de los modos, en `%APPDATA%\pista\modos.json`. La marca de tus briefs (logo, colores y letra) se queda en tu
-computador y no se envía; **Exportar PDF** guarda la hoja en Descargas sin enviarla.
+reunión, cuando pulsas Generar brief en la Central y cuando pulsas Resumir en un documento del Perfil. Tu Perfil y el
+objetivo van solo dentro de esos pedidos, y el contexto de cada modo, solo dentro de Sugerir. Las reuniones, sus notas
+y sus briefs se guardan solo en tu computador, en `%APPDATA%\pista\pista.db`, y cada una se borra desde la Central; el
+Perfil, en `%APPDATA%\pista\perfil.json` y la carpeta `perfil`, y se borra con **Borrar mi perfil**; el contexto de
+los modos, en `%APPDATA%\pista\modos.json`. La marca de tus briefs (logo, colores y letra) se queda en tu computador y
+no se envía; **Exportar PDF** guarda la hoja en Descargas sin enviarla.
 Todo el detalle está en la [política de privacidad](PRIVACIDAD.md).
 
 ## Licencia
