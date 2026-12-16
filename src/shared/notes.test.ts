@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NOTE_SECTIONS, countNotes, emptyNotes, formatNotes, mergeNotes, parseNotes } from './notes';
+import { CONSULTING_SECTIONS, countNotes, emptyNotes, formatNotes, mergeNotes, parseNotes } from './notes';
 
 describe('notas de Pista', () => {
   it('lee los títulos aunque vengan en negrita, con dos puntos o sin tildes, y los puntos con viñetas o números', () => {
@@ -57,12 +57,12 @@ describe('notas de Pista', () => {
     const notes = emptyNotes();
     notes['Dolores'] = ['Atrasos.'];
     notes['Próximos pasos'] = ['Mandar la planilla (viernes).'];
-    const text = formatNotes(notes);
-    expect(text.split('\n').filter((l) => l.startsWith('## '))).toEqual(NOTE_SECTIONS.map((s) => `## ${s}`));
+    const text = formatNotes(notes, CONSULTING_SECTIONS);
+    expect(text.split('\n').filter((l) => l.startsWith('## '))).toEqual(CONSULTING_SECTIONS.map((s) => `## ${s}`));
     expect(parseNotes(text).notes).toEqual(notes);
   });
 
   it('unir: una respuesta sin ninguna sección no sirve', () => {
-    expect(mergeNotes(emptyNotes(), 'No hay nada que anotar.')).toBeNull();
+    expect(mergeNotes(emptyNotes(), 'No hay nada que anotar.', false, CONSULTING_SECTIONS)).toBeNull();
   });
 });

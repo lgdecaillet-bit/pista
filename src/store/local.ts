@@ -6,6 +6,7 @@
 //   them again.
 // - the brand of the briefs (Phase 10b): in the same perfil.json, under «marca», apart from the profile (it never goes
 //   to Claude), and its logo in the same folder «perfil».
+// - the contexts of the modes (Phase 10c): modos.json, apart from the profile.
 //
 // No Electron here. A null file keeps everything in memory (the test mode, so it never touches the user's files).
 import crypto from 'node:crypto';
@@ -14,6 +15,7 @@ import path from 'node:path';
 import { cleanBrand, EMPTY_BRAND, logoKind, logoProblem, type Brand, type BrandLogo, type LogoKind } from '../shared/brand';
 import type { SettingsModule } from '../shared/ipc';
 import { DOC_MAX_BYTES, EMPTY_PROFILE, cleanProfile, docKind, type Profile, type ProfileDoc } from '../shared/profile';
+import { cleanContexts, cleanModeContext, EMPTY_CONTEXTS, type MeetingMode, type ModeContexts } from '../shared/modes';
 import type { Store } from './store';
 
 function readJson(file: string | null): Record<string, unknown> | null {
@@ -79,7 +81,7 @@ export interface Prefs {
  *  on the Central, as in the mockup. */
 export const DEFAULT_PREFS: Prefs = { annotator: false, module: 'central' };
 
-const MODULES: readonly SettingsModule[] = ['central', 'perfil', 'conexiones'];
+const MODULES: readonly SettingsModule[] = ['central', 'perfil', 'modos', 'conexiones'];
 
 /** preferencias.json */
 export class PrefsFile {
@@ -288,5 +290,42 @@ export class ProfileFile {
 
   private write(): void {
     if (this.file) writeJson(this.file, { ...this.profile, marca: this.brand });
+  }
+}
+/**
+ * modos.json (Phase 10c, entry 129): the context the user wrote for each mode, up to 2.000 characters each. A meeting
+ * keeps a copy of the one it started with, so changing or erasing it here never changes a meeting already started.
+ * A null file keeps them in memory (the test mode; `--contexto-modo=` starts it).
+ */
+export class ModesFile {
+  private contexts: ModeContexts;
+
+  constructor(
+    private readonly file: string | null,
+    start?: Partial<ModeContexts>,
+  ) {
+    this.contexts = cleanContexts(start ?? readJson(file)?.contexto ?? EMPTY_CONTEXTS);
+  }
+
+  get(): ModeContexts {
+    return { ...this.contexts };
+  }
+
+  /** The context of a mode, as typed (cleaned and cut at its limit). Returns what was kept. */
+  set(mode: MeetingMode, text: string): string {
+    this.contexts = { ...this.contexts, [mode]: cleanModeContext(text) };
+    this.write();
+    return this.contexts[mode];
+  }
+
+  /** «Borrar contexto»: the mode stays as it comes. The copies kept by past meetings stay with them. */
+  clear(mode: MeetingMode): void {
+    this.set(mode, '');
+  }
+
+  private write(): void {
+    if (!this.file) return;
+    if (!this.contexts.general && !this.contexts.consultoria) fs.rmSync(this.file, { force: true });
+    else writeJson(this.file, { contexto: this.contexts });
   }
 }

@@ -6,9 +6,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import { MONTHS } from '../shared/format';
 import type { Speaker } from '../shared/ipc';
+import { storedMode, type MeetingMode } from '../shared/modes';
 
-/** How Pista thinks during the meeting. Only one for now and never shown (entry 87). */
-export type MeetingMode = 'consultoria';
+/** How Pista thinks during the meeting (Phase 10c): General or Consultoría. The column `mode` was there since Phase 6,
+ *  with 'consultoria' by default, so the old meetings are of Consultoría and there is no migration. */
+export type { MeetingMode };
 
 export interface Meeting {
   id: number;
@@ -46,9 +48,10 @@ export interface StoredSuggestion {
   model: string | null;
 }
 
-/** «Mis notas», «Notas de Pista» and, since Phase 10a, the goal of the meeting (entry 116): one more kind, so no
- *  migration. The goal is not a note for the counts. */
-export type NoteKind = 'mias' | 'ia' | 'objetivo';
+/** «Mis notas», «Notas de Pista», since Phase 10a the goal of the meeting (entry 116) and since Phase 10c the copy of
+ *  the context of its mode it started with (entry 129): kinds, so no migration. The goal and the context are not notes
+ *  for the counts. */
+export type NoteKind = 'mias' | 'ia' | 'objetivo' | 'contexto';
 export type DocumentKind = 'brief';
 
 export interface StoredDocument {
@@ -429,7 +432,8 @@ function toMeeting(r: Row): Meeting {
   return {
     id: Number(r.id),
     title: String(r.title),
-    mode: r.mode as MeetingMode,
+    // A mode Pista does not know is read as Consultoría, the only one before Phase 10c.
+    mode: storedMode(r.mode),
     startedAt: Number(r.started_at),
     endedAt: r.ended_at === null ? null : Number(r.ended_at),
     guests,

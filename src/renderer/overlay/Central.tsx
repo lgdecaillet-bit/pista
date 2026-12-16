@@ -2,13 +2,15 @@
 // it does not show in a shared screen either. A list with a search (titles, guests and transcripts), and each meeting
 // with its title and guests to edit, its tabs (Brief, Transcripción, Notas, Sugerencias), export to .md and delete,
 // both confirmed here. The meeting in progress goes on top and follows the meeting live. The brief shows as a sheet
-// with the brand of Perfil › Marca, and «Exportar PDF» saves that sheet (Phase 10b).
+// with the brand of Perfil › Marca, and «Exportar PDF» saves that sheet (Phase 10b). The mode of each meeting shows in
+// the list and in the detail (Phase 10c, entry 87: there is more than one now); the sheet and the PDF do not carry it.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { hasBrand } from '../../shared/brand';
 import { briefMarkdown, parseBrief, participantOffers, titleOffer, type Brief } from '../../shared/brief';
 import { clock, costLabel, DAYS, dayLabel, hhmm, modelName, MONTHS, span } from '../../shared/format';
 import type { MeetingDetail, MeetingSummary } from '../../shared/ipc';
-import { NOTE_SECTIONS, parseNotes } from '../../shared/notes';
+import { parseNotes, visibleSections } from '../../shared/notes';
+import { MODE_LABEL, type MeetingMode } from '../../shared/modes';
 import { sheetModel } from '../../shared/sheet';
 import { Sheet, useBrand } from './Sheet';
 import { api, Blanks, Link, splitSuggestion, who } from './ui';
@@ -100,7 +102,7 @@ export function Central(props: {
         <div className="m-main">
           <div className="t1">{m.title}</div>
           <div className="t2">
-            {DAYS[d.getDay()]} · {times(m, props.now)}
+            {DAYS[d.getDay()]} · {times(m, props.now)} · <span className="m-mode">{MODE_LABEL[m.mode]}</span>
             {guests}
           </div>
           {m.hit && <Hit text={m.hit} />}
@@ -267,6 +269,9 @@ function MeetingView(props: {
         <span>
           {dayLabel(m.startedAt)} · {times(m, props.now)}
         </span>
+        <span className="pill" data-mode={m.mode} title="El modo con que empezó la reunión">
+          {MODE_LABEL[m.mode]}
+        </span>
         {live && <span className="pill live">En curso</span>}
       </div>
       <GoalEdit goal={m.goal} save={(goal) => update({ goal })} />
@@ -305,7 +310,7 @@ function MeetingView(props: {
           <div className="box">{live ? 'Cuando alguien hable, aparece aquí.' : 'Esta reunión no tiene transcripción.'}</div>
         )
       ) : tab === 'notas' ? (
-        <NotesView mine={m.mine} ai={m.ai} />
+        <NotesView mine={m.mine} ai={m.ai} mode={m.mode} />
       ) : n ? (
         m.suggestions.map((s) => {
           const { main, supports } = splitSuggestion(s.text);
@@ -633,10 +638,11 @@ function Guests({ guests, save }: { guests: string[]; save: (g: string[]) => Pro
   );
 }
 
-/** «Mis notas» as written, and «Notas de Pista» by sections, like the tab Notas of the bar. */
-function NotesView({ mine, ai }: { mine: string; ai: string }) {
+/** «Mis notas» as written, and «Notas de Pista» by sections, like the tab Notas of the bar: the sections with points,
+ *  of whatever mode. */
+function NotesView({ mine, ai, mode }: { mine: string; ai: string; mode: MeetingMode }) {
   const notes = parseNotes(ai).notes;
-  const sections = NOTE_SECTIONS.filter((s) => notes[s].length);
+  const sections = visibleSections(notes, mode).filter((s) => notes[s].length);
   return (
     <div className="d-notes">
       <p className="sub-h">Mis notas</p>

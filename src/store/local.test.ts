@@ -92,7 +92,7 @@ describe('preferencias', () => {
     expect(new PrefsFile(file).get()).toEqual({ annotator: true, module: 'conexiones' });
     new PrefsFile(file).set({ module: 'perfil' });
     expect(new PrefsFile(file).get().module).toBe('perfil');
-    fs.writeFileSync(file, JSON.stringify({ anotador: true, ajustes: 'modos' }));
+    fs.writeFileSync(file, JSON.stringify({ anotador: true, ajustes: 'chat' }));
     expect(new PrefsFile(file).get()).toEqual({ annotator: true, module: 'central' });
   });
 });

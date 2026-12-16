@@ -13,9 +13,9 @@ Pista solo se comunica con dos servicios, y siempre con las claves que pegas en 
 | Qué se envía | A quién | Cuándo |
 |---|---|---|
 | El audio de cada frase que se dice en la reunión: tu micrófono («Yo») y el sonido del computador («Ellos») | [Groq](https://groq.com/privacy-policy/), para pasarlo a texto | Desde que pulsas ▶ hasta que terminas la reunión. Antes del ▶ y en pausa no se envía nada |
-| Lo último que se dijo en la reunión, ya en texto (hasta unos 6.000 caracteres), tus notas de la pestaña **Notas** si escribiste algo, el objetivo de la reunión si lo anotaste y tu **Perfil** si escribiste algo en él | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude escriba qué responder | Solo cuando pulsas **Sugerir** (o <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>), si conectaste Claude |
-| Las frases nuevas de la reunión, ya en texto, las notas que Pista lleva hasta ese momento, el objetivo y tu **Perfil** (si los escribiste) | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude ordene las notas de la reunión | Solo si prendiste **Anotador IA** en la pestaña **Notas** (viene apagado): cada 90 segundos, o cada 12 frases, mientras la reunión está en curso, sin pausa y hay frases nuevas, y una vez más al terminarla |
-| La reunión ya terminada, en texto: la transcripción (si es muy larga, sin una parte del medio), tus notas («Mis notas»), las notas de Pista, el título, la fecha, los invitados, el objetivo y tu **Perfil** (si los escribiste) | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude arme el brief de esa reunión | Solo cuando pulsas **Generar brief** o **Regenerar** en la Central, si conectaste Claude. Nunca se arma solo |
+| Lo último que se dijo en la reunión, ya en texto (hasta unos 6.000 caracteres), tus notas de la pestaña **Notas** si escribiste algo, el objetivo de la reunión si lo anotaste, tu **Perfil** si escribiste algo en él y el contexto del modo de la reunión (**Modos**) si lo escribiste | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude escriba qué responder | Solo cuando pulsas **Sugerir** (o <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>), si conectaste Claude |
+| Las frases nuevas de la reunión, ya en texto, las notas que Pista lleva hasta ese momento, el objetivo, tu **Perfil** y el contexto del modo (si los escribiste) | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude ordene las notas de la reunión | Solo si prendiste **Anotador IA** en la pestaña **Notas** (viene apagado): cada 90 segundos, o cada 12 frases, mientras la reunión está en curso, sin pausa y hay frases nuevas, y una vez más al terminarla |
+| La reunión ya terminada, en texto: la transcripción (si es muy larga, sin una parte del medio), tus notas («Mis notas»), las notas de Pista, el título, la fecha, los invitados, el objetivo, tu **Perfil** y el contexto del modo con que empezó esa reunión (si los escribiste) | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude arme el brief de esa reunión | Solo cuando pulsas **Generar brief** o **Regenerar** en la Central, si conectaste Claude. Nunca se arma solo |
 | Un documento que agregaste en **Perfil › Documentos** (el PDF tal cual; de un Word o un texto, solo su texto) | [Anthropic](https://www.anthropic.com/legal/privacy), para que Claude haga un resumen corto que después va con tu Perfil | Solo cuando pulsas **Resumir** o **Volver a resumir** en ese documento, una vez por pulsación. Agregar un documento no envía nada |
 | Pedidos vacíos, sin audio ni texto de la reunión, para mantener abierta la conexión | Groq y Anthropic | Mientras la reunión está en curso y sin pausa. Solo sirven para que la respuesta llegue más rápido |
 
@@ -44,6 +44,10 @@ Pista no tiene publicidad ni estadísticas de uso, y no manda informes de errore
   **Perfil › Marca**), en `%APPDATA%\pista\perfil.json`, y una copia de cada documento que agregaste y de tu logo, en
   la carpeta `%APPDATA%\pista\perfil`. **Borrar mi perfil** borra todo eso, la marca incluida; **Quitar** borra un
   documento y su resumen, y **Quitar logo** borra la copia del logo. El archivo original que elegiste no se toca.
+- **El contexto de cada modo** (lo que escribes en **Modos**), en `%APPDATA%\pista\modos.json`. Cada reunión guarda,
+  en `pista.db`, una copia del contexto con que empezó y su modo: así, cambiar el contexto no cambia las reuniones
+  pasadas. **Borrar contexto** borra el de **Modos**, no las copias de las reuniones pasadas: esas se borran con la
+  reunión, desde la Central. La copia no va en el `.md` que exportas.
 
 Pista no guarda el audio: solo el texto. Antes de pulsar ▶ y en pausa no guarda nada de lo que se dice, porque no
 escucha. Nada de esto sale de tu computador.
@@ -81,8 +85,9 @@ sobre Pista no abre la primera, y el color también se puede escribir a mano (po
 - Si no pulsas **Sugerir**, **Generar brief** ni **Resumir** y el **Anotador IA** está apagado, no se envía nada a
   Anthropic: la transcripción sigue igual.
 - **El brief**: no se arma si no pulsas **Generar brief** o **Regenerar** en la Central.
-- **Tu Perfil y el objetivo** no se envían por sí solos: van solo dentro de esos pedidos. Para que no vayan, deja el
-  objetivo vacío y usa **Borrar mi perfil** (en **Perfil › Tú**).
+- **Tu Perfil, el objetivo y el contexto de los modos** no se envían por sí solos: van solo dentro de esos pedidos. Para
+  que no vayan, deja el objetivo vacío, usa **Borrar mi perfil** (en **Perfil › Tú**) y **Borrar contexto** (en
+  **Modos**). Una reunión ya empezada sigue con la copia del contexto que tomó al empezar.
 - **Anotador IA** (el interruptor al pie de «Notas de Pista», en la pestaña **Notas**): apagado no hace ninguna llamada
   a Claude, y lo que se dice mientras está apagado no se manda después. Pista recuerda cómo lo dejaste.
 - **Salir de Pista** (en el ícono junto al reloj): cierra la app.
@@ -114,8 +119,8 @@ Pista runs on your computer. Plogy operates no server for it and receives no aud
 - **The latest part of the meeting transcript** (up to about 6,000 characters), and your own notes from the Notas tab
   if you wrote any, go to [Anthropic](https://www.anthropic.com/legal/privacy) so Claude can suggest a reply, with your
   own key, only when you press **Sugerir** (Ctrl+Alt+Enter).
-- **Your profile and the meeting's goal** («Perfil» and «Objetivo»), if you wrote them, go to Anthropic only inside
-  those same requests (Sugerir, the note-taker and the brief), never on their own.
+- **Your profile, the meeting's goal and the context of its mode** («Perfil», «Objetivo» and «Modos»), if you wrote
+  them, go to Anthropic only inside those same requests (Sugerir, the note-taker and the brief), never on their own.
 - **A document in Perfil › Documentos** (the PDF as is; only the text of a Word or text file) goes to Anthropic only
   when you press **Resumir** on it, so Claude writes a short summary that then travels with your profile. Adding a
   document sends nothing. The Windows dialog to pick a file is a normal window and shows in a shared screen; dragging
@@ -133,7 +138,9 @@ Pista runs on your computer. Plogy operates no server for it and receives no aud
   suggestions with their cost, your notes, the note-taker's notes and the latest brief, if you asked for one); and the notes you write before pressing ▶, in
   `borrador-notas.json`, until the meeting starts; each meeting's goal, in `pista.db`; your profile in `perfil.json` and
   a copy of each document you added in the `perfil` folder; the brand of your briefs (Perfil › Marca: logo, colors and
-  font) in `perfil.json` and the `perfil` folder too («Borrar mi perfil» erases all of it). The brand never goes to
+  font) in `perfil.json` and the `perfil` folder too («Borrar mi perfil» erases all of it); the context of each mode in
+  `modos.json`, and in `pista.db` a copy of the one each meeting started with («Borrar contexto» does not erase the
+  copies of past meetings: they go when the meeting is deleted). The brand never goes to
   Anthropic or anywhere else. Meetings never leave your computer.
 - Pista opens with no meeting and hears nothing until you press ▶. Pause with Ctrl+Alt+M or quit the app. Nothing goes
   to Anthropic unless you press Sugerir, Generar brief or Resumir, or turn the note-taker on.

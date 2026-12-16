@@ -6,7 +6,7 @@ import { clock, dayLabel, hhmm, isoDay, minutes } from '../shared/format';
 import type { BriefInput } from '../brain/brief';
 import { briefMarkdown, parseBrief } from '../shared/brief';
 import type { CentralResult, ExportResult, MeetingDetail, MeetingPatch, MeetingSummary } from '../shared/ipc';
-import { NOTE_SECTIONS, parseNotes } from '../shared/notes';
+import { ALL_SECTIONS, parseNotes } from '../shared/notes';
 import type { Meeting, MeetingCounts, Store } from './store';
 
 export const TITLE_MAX = 120;
@@ -26,6 +26,7 @@ function summary(m: Meeting & MeetingCounts, liveId: number | null, hit: string 
     startedAt: m.startedAt,
     endedAt: m.endedAt,
     guests: m.guests,
+    mode: m.mode,
     lines: m.lines,
     suggestions: m.suggestions,
     notes: m.notes,
@@ -98,7 +99,13 @@ export function briefInput(store: Store, id: number, liveId: number | null): { o
   if (!lines.length && !mine.trim() && !ai.trim())
     return { ok: false, message: 'Esta reunión no tiene transcripción ni notas: no hay con qué armar un brief.' };
   const goal = store.note(id, 'objetivo') ?? '';
-  return { ok: true, input: { title: m.title, startedAt: m.startedAt, endedAt: m.endedAt, guests: m.guests, lines, mine, ai, goal } };
+  // The copy of the context the meeting started with (entry 129); never modos.json, so an old meeting (with no copy)
+  // keeps its brief as it was.
+  const modeContext = store.note(id, 'contexto') ?? '';
+  return {
+    ok: true,
+    input: { title: m.title, startedAt: m.startedAt, endedAt: m.endedAt, guests: m.guests, lines, mine, ai, goal, mode: m.mode, modeContext },
+  };
 }
 
 /** «martes 15 dic 2026, 11:02–11:05 (3 min)», or «…desde las 11:02 (en curso)». */
@@ -167,7 +174,9 @@ export function meetingMarkdown(store: Store, id: number): string | null {
 
   out.push('', '## Notas de Pista', '');
   const ai = parseNotes(d.ai).notes;
-  const sections = NOTE_SECTIONS.filter((s) => ai[s].length);
+  // The sections with points, of whatever mode: the empty ones never show in the .md. The context of the mode does not
+  // go here (entry 129).
+  const sections = ALL_SECTIONS.filter((s) => ai[s].length);
   if (!sections.length) out.push('_El anotador no escribió nada._');
   sections.forEach((s, i) => out.push(...(i ? [''] : []), `### ${s}`, '', ...ai[s].map((p) => `- ${p}`)));
 

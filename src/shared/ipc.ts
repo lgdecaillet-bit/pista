@@ -1,6 +1,7 @@
 // Messages between the main process, the hidden audio engine window and the overlay.
 import type { Brand, BrandFont } from './brand';
 import type { Profile } from './profile';
+import type { MeetingMode, ModeContexts } from './modes';
 export type Speaker = 'yo' | 'ellos';
 
 export interface EngineConfig {
@@ -43,6 +44,11 @@ export interface MeetingNow {
   startedAt: number;
   /** What «Yo» wants to get out of it (Phase 10a); '' if they skipped it. */
   goal: string;
+  /** Its mode (Phase 10c), chosen on the card of ▶; it does not change during the meeting. */
+  mode: MeetingMode;
+  /** The copy of the context of its mode it started with (entry 129): Sugerir and the note-taker read this one, not
+   *  modos.json. '' if none. */
+  modeContext: string;
 }
 
 /** The meeting that just ended, for the «Reunión guardada» card. */
@@ -83,9 +89,9 @@ export interface OverlayState {
   module: SettingsModule;
 }
 
-/** The modules of the settings that the sphere opens (entries 82 and 119): the meetings, the profile, and the keys
- *  with the rest. */
-export type SettingsModule = 'central' | 'perfil' | 'conexiones';
+/** The modules of the settings that the sphere opens (entries 82, 119 and 129): the meetings, the profile, the modes,
+ *  and the keys with the rest. */
+export type SettingsModule = 'central' | 'perfil' | 'modos' | 'conexiones';
 export type KeyName = 'groq' | 'anthropic';
 
 /** A meeting in the list of the Central (Phase 8). */
@@ -97,6 +103,8 @@ export interface MeetingSummary {
   /** null while it is in progress. */
   endedAt: number | null;
   guests: string[];
+  /** Its mode (Phase 10c); the old meetings are of Consultoría. */
+  mode: MeetingMode;
   lines: number;
   suggestions: number;
   /** Notes with something written: mine, Pista's, or both. */
@@ -219,6 +227,16 @@ export interface ProfileView {
 
 export type ProfileResult = { ok: true } | { ok: false; message: string };
 
+/** The handlers of the module Modos (Phase 10c), through window.overlay. */
+export interface ModesApi {
+  /** The context of each mode. */
+  get(): Promise<ModeContexts>;
+  /** A context, saved as typed (cut at 2.000 characters); the renderer waits a moment after the last key. */
+  setContext(mode: MeetingMode, text: string): Promise<ProfileResult>;
+  /** «Borrar contexto»: the mode stays as it comes. */
+  clear(mode: MeetingMode): Promise<ProfileResult>;
+}
+
 /** The handlers of the module Perfil, through window.overlay. */
 export interface ProfileApi {
   get(): Promise<ProfileView>;
@@ -253,11 +271,13 @@ export interface OverlayApi {
   /** ▶ during the meeting: pauses and resumes (entry 81). With no meeting, the card «¿Qué quieres lograr?» shows
    *  first, and «Empezar» calls startMeeting. */
   togglePause(): void;
-  /** «Empezar» on the card (Phase 10a): the meeting starts with its goal ('' to skip it). */
-  startMeeting(goal: string): void;
+  /** «Empezar» on the card (Phase 10a): the meeting starts with its goal ('' to skip it) and the mode chosen on the
+   *  card (Phase 10c). */
+  startMeeting(goal: string, mode: MeetingMode): void;
   /** The goal changed during the meeting («Cambiar»). */
   setGoal(goal: string): void;
   profile: ProfileApi;
+  modes: ModesApi;
   /** «Terminar», already confirmed in the panel. */
   endMeeting(): void;
   hide(): void;

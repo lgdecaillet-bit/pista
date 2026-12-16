@@ -6,6 +6,7 @@
 // No Electron here: main hands in the meeting and gets the brief, or the problem, through the events.
 import { formatBrief, parseBrief, plainText, sameName, type Brief } from '../shared/brief';
 import { profileBlock, type Profile } from '../shared/profile';
+import { modeContextBlock, type MeetingMode } from '../shared/modes';
 import type { Speaker } from '../shared/ipc';
 import { NO_USAGE, addUsage, costUsd, type Brain, type Usage } from './provider';
 
@@ -46,6 +47,11 @@ export interface BriefInput {
   goal?: string;
   /** The user's profile, as it is now (Phase 10a). */
   profile?: Profile | null;
+  /** The meeting's mode (Phase 10c): the brief is the same in both, and it never shows it. */
+  mode?: MeetingMode;
+  /** The copy the meeting kept of the context of its mode (entry 129); '' or absent if none. Never the one of
+   *  modos.json: an old meeting has none, so its brief does not change. */
+  modeContext?: string;
 }
 
 export interface BriefResult {
@@ -129,6 +135,14 @@ export function briefContext(i: BriefInput): string {
     `Notas de «Yo» («Mis notas»):\n${i.mine.trim() || '(no escribió notas)'}`,
     `Notas de Pista (las tomó el anotador durante la reunión):\n${i.ai.trim() || '(no hay)'}`,
   ];
+  // Its own warning: it helps to understand what «Yo» was after, but it never goes into the brief (nor into the PDF
+  // that goes to the client) unless it was said in the meeting.
+  const mode = modeContextBlock(
+    i.mode ?? 'general',
+    i.modeContext,
+    'Sirve solo para entender qué buscaba «Yo». No escribas en el brief nada de esto que no se haya dicho en la reunión.',
+  );
+  if (mode) parts.push(mode);
   const profile = profileBlock(i.profile);
   if (profile) parts.unshift(profile);
   return parts.join('\n\n');

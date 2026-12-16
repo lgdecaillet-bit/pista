@@ -621,7 +621,7 @@ function ColorPick(props: { name: string; hint: string; value: string; set: (v: 
   );
 }
 
-function InfoIcon() {
+export function InfoIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" strokeWidth="1.4" />

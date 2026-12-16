@@ -16,6 +16,10 @@
 //                          the window widened inside the screen and stays out of a screen capture, and closes them
 //   --perfil=perfil.json   with --test-audio: the profile of that file (Phase 10a), in memory; the user's is not read
 //   --objetivo="texto"     with --test-audio: the goal the meeting starts with (Phase 10a)
+//   --modo=consultoria     with --test-audio: the mode the meeting starts with, general or consultoria (Phase 10c);
+//                          without it, General, as on the card of ▶. To compare with the runs before Phase 10c, use
+//                          --modo=consultoria
+//   --contexto-modo="…"    with --test-audio: the context of that mode (Phase 10c), in memory; modos.json is not read
 //   --brief                with --test-audio --reunion: when the meeting ends, presses «Generar brief» (Phase 9) and
 //                          waits for it, before the export; the summary says what it cost and what it found
 //   --exportar-pdf         with --brief: then «Exportar PDF» (Phase 10b), to <folder>/descargas; the summary gives the
@@ -63,12 +67,13 @@ import {
   searchMeetings,
   updateMeeting,
 } from '../store/central';
-import { carryDraft, NotesDraft, PrefsFile, ProfileFile, type BrandPatch, type ProfileFields } from '../store/local';
+import { carryDraft, ModesFile, NotesDraft, PrefsFile, ProfileFile, type BrandPatch, type ProfileFields } from '../store/local';
+import { DEFAULT_MODE, isMode, MODE_LABEL, type MeetingMode } from '../shared/modes';
 import { logoDataUrl } from '../shared/brand';
 import { sheetHtml, sheetModel } from '../shared/sheet';
 import { docKind, profileChars, usedProfile } from '../shared/profile';
 import { Store } from '../store/store';
-import { countNotes, NOTE_SECTIONS, parseNotes } from '../shared/notes';
+import { countNotes, emptyNotes, parseNotes, sectionsOf } from '../shared/notes';
 import { parseBrief, participantOffers, SHEET_SECTIONS, sheetSection } from '../shared/brief';
 import type {
   CentralResult,
@@ -172,6 +177,14 @@ if (isolated && arg('logo')) {
     console.log('[pista]', `no pude leer el logo de prueba:`, (err as Error).message);
   }
 }
+
+// The contexts of the modes (Phase 10c): modos.json. The test mode keeps them in memory, with --contexto-modo= for the
+// mode of --modo=.
+const testMode: MeetingMode = isMode(arg('modo')) ? (arg('modo') as MeetingMode) : DEFAULT_MODE;
+if (testDir && arg('modo') && !isMode(arg('modo'))) console.log('[pista]', `--modo=${arg('modo')} no existe: uso ${DEFAULT_MODE}`);
+const modesFile = isolated
+  ? new ModesFile(null, arg('contexto-modo') ? { [testMode]: arg('contexto-modo') } : undefined)
+  : new ModesFile(path.join(app.getPath('userData'), 'modos.json'));
 
 let overlay: BrowserWindow | null = null;
 let engine: BrowserWindow | null = null;
@@ -483,17 +496,25 @@ function clearMeetingView() {
   toOverlay({ type: 'reset' });
 }
 
-/** «Empezar» on the card «¿Qué quieres lograr?» (entry 116), or the test mode. */
-function startMeeting(goalAsked = '') {
+/** «Empezar» on the card «¿Qué quieres lograr?» (entry 116), with the mode chosen on it (Phase 10c), or the test mode.
+ *  Without a mode, General (entry 129). */
+function startMeeting(goalAsked = '', modeAsked: unknown = DEFAULT_MODE) {
   if (state.meeting) return;
   const goal = cleanGoal(goalAsked);
+  const mode: MeetingMode = isMode(modeAsked) ? modeAsked : DEFAULT_MODE;
+  // The meeting keeps a copy of the context of its mode as it is now (entry 129): Sugerir and the note-taker read the
+  // copy, so it does not change if the module Modos does, and the prompt's cache stays put.
+  const modeContext = modesFile.get()[mode];
   // The draft of «Mis notas» is saved as it is now, before it moves into the meeting.
   saveMyNotes();
   const startedAt = Date.now();
-  const m = save('la reunión', (s) => s.startMeeting({ startedAt, annotator: state.annotator }));
+  const m = save('la reunión', (s) => s.startMeeting({ startedAt, annotator: state.annotator, mode }));
   // Even if the base failed, the meeting goes on: it is only not saved.
-  const meeting: MeetingNow = m ? { id: m.id, title: m.title, startedAt, goal } : { id: -startedAt, title: 'Reunión', startedAt, goal };
+  const meeting: MeetingNow = m
+    ? { id: m.id, title: m.title, startedAt, goal, mode, modeContext }
+    : { id: -startedAt, title: 'Reunión', startedAt, goal, mode, modeContext };
   if (m && goal) save('el objetivo', (s) => s.setNote(m.id, 'objetivo', goal, startedAt));
+  if (m && modeContext) save('el contexto del modo', (s) => s.setNote(m.id, 'contexto', modeContext, startedAt));
   // What was written before ▶ becomes the notes of this meeting (entry 89); the notebook keeps showing it.
   const carried = m ? save('tus notas', (s) => carryDraft(draft, s, m.id, startedAt)) : null;
   if (carried) log(`tus notas de antes del ▶ pasan a la reunión (${carried.length} caracteres)`);
@@ -506,10 +527,12 @@ function startMeeting(goalAsked = '') {
   clearMeetingView();
   aiNotes = '';
   toOverlay({ type: 'ai-notes', text: '', fresh: false });
-  notetaker.start(meeting.id, undefined, { profile: profileFile.get(), goal });
+  notetaker.start(meeting.id, emptyNotes(), { mode, profile: profileFile.get(), goal, modeContext });
   // The phrases count their seconds from here, like the clock of the bar.
   command('restart');
-  log(`reunión ${meeting.id} empezada: ${meeting.title}${goal ? ` (objetivo: ${goal})` : ''}`);
+  log(
+    `reunión ${meeting.id} empezada en modo ${MODE_LABEL[mode]}${modeContext ? ` (con su contexto, ${modeContext.length} caracteres)` : ''}: ${meeting.title}${goal ? ` (objetivo: ${goal})` : ''}`,
+  );
   syncListening();
   notifyCentral();
 }
@@ -744,11 +767,12 @@ async function suggest(from: string, onWait?: (ms: number) => void): Promise<Sug
   // (Phase 10a), when something of them is written.
   const notes = myNotes.trim();
   const profile = profileFile.get();
-  const goal = state.meeting.goal;
+  const { goal, mode, modeContext } = state.meeting;
   if (notes) log(`sugerir: con tus notas (${notes.length} caracteres)`);
   const chars = profileChars(profile);
   if (chars) log(`sugerir: con tu perfil (${chars} caracteres)`);
-  return asker.ask(history, { notes, profile, goal }).then((s) => s && withProfile(s));
+  if (modeContext) log(`sugerir: con el contexto del modo ${MODE_LABEL[mode]} (${modeContext.length} caracteres)`);
+  return asker.ask(history, { notes, profile, goal, mode, modeContext }).then((s) => s && withProfile(s));
 }
 
 const transcriber = new Transcriber(null, {
@@ -876,7 +900,7 @@ function onEngine(e: EngineEvent) {
       log('motor listo:', state.engine);
       // The engine starts listening: from here on it does only when there is a meeting (or the welcome is open).
       engineOn = true;
-      if (e.mode === 'test') startMeeting(arg('objetivo') ?? '');
+      if (e.mode === 'test') startMeeting(arg('objetivo') ?? '', testMode);
       else syncListening();
       // The test audio starts 0.2 s after 'ready' (engine/main.ts).
       if (e.mode === 'test') {
@@ -884,7 +908,7 @@ function onEngine(e: EngineEvent) {
         if (endAt)
           setTimeout(() => {
             log(`terminar (prueba) a los ${endAt} s`);
-            void endMeeting().then(() => setTimeout(startMeeting, 2000));
+            void endMeeting().then(() => setTimeout(() => startMeeting('', testMode), 2000));
           }, endAt * 1000 + 200);
         if (quitAt)
           setTimeout(() => {
@@ -1123,6 +1147,8 @@ async function finishTest() {
           ai: store.note(saved.id, 'ia'),
           annotator: store.meeting(saved.id)?.annotator ?? null,
           goal: store.note(saved.id, 'objetivo'),
+          mode: store.meeting(saved.id)?.mode ?? null,
+          modeContext: store.note(saved.id, 'contexto'),
         }
       : null;
   const aiKept = kept?.ai ? parseNotes(kept.ai).notes : null;
@@ -1224,7 +1250,11 @@ async function finishTest() {
       sinMedir: notetaker.stats.unmeasured,
       costoUsd: +notetaker.costUsd.toFixed(5),
       notaIa: aiKept
-        ? { puntos: countNotes(aiKept), secciones: Object.fromEntries(NOTE_SECTIONS.map((s) => [s, aiKept[s].length])), texto: kept!.ai }
+        ? {
+            puntos: countNotes(aiKept),
+            secciones: Object.fromEntries(sectionsOf(kept?.mode ?? testMode).map((s) => [s, aiKept[s].length])),
+            texto: kept!.ai,
+          }
         : null,
     },
     // Phase 10a: what of the profile and the goal went with the requests.
@@ -1233,6 +1263,8 @@ async function finishTest() {
       return { uso: p.use, caracteres: profileChars(p), documentos: p.docs.length, tono: p.tone || null };
     })(),
     objetivo: kept?.goal ?? null,
+    // Phase 10c: the mode the meeting started with, and the copy of its context the base kept.
+    modo: { pedido: testMode, guardado: kept?.mode ?? null, contexto: kept?.modeContext?.length ?? 0 },
     foco: focusProbe,
     central: centralSummary,
     brief: briefSummary,
@@ -1386,8 +1418,8 @@ function wireIpc() {
   });
   ipcMain.on('overlay:suggest', () => void suggest('botón'));
   ipcMain.on('overlay:toggle-pause', playPause);
-  ipcMain.on('overlay:start-meeting', (_e, goal: unknown) => {
-    if (!welcome) startMeeting(typeof goal === 'string' ? goal : '');
+  ipcMain.on('overlay:start-meeting', (_e, goal: unknown, mode: unknown) => {
+    if (!welcome) startMeeting(typeof goal === 'string' ? goal : '', mode);
   });
   ipcMain.on('overlay:set-goal', (_e, goal: unknown) => setGoal(typeof goal === 'string' ? goal : ''));
   ipcMain.on('overlay:end-meeting', () => void endMeeting());
@@ -1421,7 +1453,7 @@ function wireIpc() {
     if (Number.isFinite(w) && Number.isFinite(h)) fitOverlay(w, h);
   });
   ipcMain.on('overlay:set-module', (_e, m: SettingsModule) => {
-    if (m !== 'central' && m !== 'perfil' && m !== 'conexiones') return;
+    if (m !== 'central' && m !== 'perfil' && m !== 'modos' && m !== 'conexiones') return;
     state.module = m;
     try {
       prefs.set({ module: m });
@@ -1432,6 +1464,36 @@ function wireIpc() {
   });
   wireCentral();
   wireProfile();
+  wireModes();
+}
+
+// ---- The modes (Phase 10c, entry 129): the context of each one, in the module Modos. ----
+/** A meeting already started keeps the copy it took: changing the context here counts from the next ▶. */
+function wireModes() {
+  const FAIL = (what: string, err: unknown): ProfileResult => {
+    log(`modos: no pude ${what}:`, (err as Error).message);
+    return { ok: false, message: `No pude ${what} en este computador.` };
+  };
+  ipcMain.handle('modes:get', () => modesFile.get());
+  ipcMain.handle('modes:set-context', (_e, mode: unknown, text: unknown): ProfileResult => {
+    if (!isMode(mode)) return { ok: false, message: 'Ese modo no existe.' };
+    try {
+      modesFile.set(mode, typeof text === 'string' ? text : '');
+      return { ok: true };
+    } catch (err) {
+      return FAIL('guardar el contexto', err);
+    }
+  });
+  ipcMain.handle('modes:clear', (_e, mode: unknown): ProfileResult => {
+    if (!isMode(mode)) return { ok: false, message: 'Ese modo no existe.' };
+    try {
+      modesFile.clear(mode);
+      log(`modos: contexto de ${MODE_LABEL[mode]} borrado`);
+      return { ok: true };
+    } catch (err) {
+      return FAIL('borrar el contexto', err);
+    }
+  });
 }
 
 /** How far the settings pushed the window to the right when they widened it against the edge of the screen (or to

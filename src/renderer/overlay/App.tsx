@@ -1,13 +1,15 @@
 // The overlay, on the design of the approved mockups (entries 61, 62 and 89 of the bitácora): a bar with the sphere,
 // the tabs En vivo | Notas, the clock, «Sugerir», ▶/Pause and Hide. En vivo has the suggestion card and the
 // transcript; Notas has «Mis notas» and «Notas de Pista» (Phase 7, entry 82). The sphere opens the settings beside the
-// column, with the modules Central, Perfil and Conexiones (Phases 8 and 10a, Settings.tsx). «Sugerir» asks only when
-// pressed (entry 80). Pista opens with no meeting: ▶ shows the card «¿Qué quieres lograr?» (entry 116), which starts
-// it, and «Terminar», at the foot, ends it after asking (entry 81).
+// column, with the modules Central, Perfil, Modos and Conexiones (Phases 8, 10a and 10c, Settings.tsx). «Sugerir» asks
+// only when pressed (entry 80). Pista opens with no meeting: ▶ shows the card «¿Qué quieres lograr?» (entry 116), with
+// the mode (always General when it opens, entry 129), which starts it, and «Terminar», at the foot, ends it after
+// asking (entry 81).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { clock, hhmm, minutes } from '../../shared/format';
 import type { KeyName, KeyResult, Line, OverlayState, SavedMeeting, SettingsModule, Speaker, Suggestion } from '../../shared/ipc';
-import { NOTE_SECTIONS, countNotes, parseNotes, type Notes } from '../../shared/notes';
+import { ALL_SECTIONS, countNotes, parseNotes, visibleSections, type Notes } from '../../shared/notes';
+import { DEFAULT_MODE, MODE_LABEL, MODES, type MeetingMode } from '../../shared/modes';
 import { Settings, type SettingsTarget } from './Settings';
 import { api, Blanks, COLUMN_WIDTH, Dots, Link, splitSuggestion, who, WIDE_WIDTH } from './ui';
 
@@ -77,6 +79,10 @@ export function App() {
   askingRef.current = asking;
   const goalRef = useRef('');
   goalRef.current = goalDraft;
+  /** The mode on the card (Phase 10c): General every time the card opens; Pista does not remember the last one. */
+  const [modeDraft, setModeDraft] = useState<MeetingMode>(DEFAULT_MODE);
+  const modeRef = useRef<MeetingMode>(DEFAULT_MODE);
+  modeRef.current = modeDraft;
   /** Goes up when main says the profile changed: Perfil reads again. */
   const [profileTick, setProfileTick] = useState(0);
 
@@ -105,9 +111,10 @@ export function App() {
       else if (e.type === 'profile-changed') setProfileTick((t) => t + 1);
       else if (e.type === 'ask-goal') {
         // Ctrl+Alt+M with the card already open starts the meeting with what is written.
-        if (askingRef.current) api.startMeeting(goalRef.current);
+        if (askingRef.current) api.startMeeting(goalRef.current, modeRef.current);
         else {
           setTab('live');
+          setModeDraft(DEFAULT_MODE);
           setAsking(true);
         }
       }
@@ -120,8 +127,8 @@ export function App() {
         aiRef.current = e.text;
         setAiText(e.text);
         if (e.fresh) {
-          const old = new Set(NOTE_SECTIONS.flatMap((s) => before[s].map((p) => pointKey(s, p))));
-          const added = NOTE_SECTIONS.flatMap((s) => now[s].map((p) => pointKey(s, p))).filter((k) => !old.has(k));
+          const old = new Set(ALL_SECTIONS.flatMap((s) => before[s].map((p) => pointKey(s, p))));
+          const added = ALL_SECTIONS.flatMap((s) => now[s].map((p) => pointKey(s, p))).filter((k) => !old.has(k));
           setFresh(new Set(added));
           if (added.length) setUnseen(true);
         } else {
@@ -200,6 +207,7 @@ export function App() {
   /** ▶ with no meeting: the card first. */
   const ask = () => {
     setTab('live');
+    setModeDraft(DEFAULT_MODE);
     setAsking(true);
   };
 
@@ -299,7 +307,7 @@ export function App() {
                 <b>{state.storeProblem}</b>
               </p>
             )}
-            {meeting && !state.needsKey && <GoalStrip goal={meeting.goal} />}
+            {meeting && !state.needsKey && <GoalStrip goal={meeting.goal} mode={meeting.mode} />}
             {!meeting && !asking && state.saved && <SavedCard m={state.saved} open={() => openSettings({ meetingId: state.saved!.id })} />}
             {!meeting && needMeeting && (
               <p className="notice">
@@ -361,7 +369,14 @@ export function App() {
               )
             )}
             {!meeting && asking ? (
-              <GoalCard value={goalDraft} set={setGoalDraft} start={(goal) => api.startMeeting(goal)} back={() => setAsking(false)} />
+              <GoalCard
+                value={goalDraft}
+                set={setGoalDraft}
+                mode={modeDraft}
+                setMode={setModeDraft}
+                start={(goal) => api.startMeeting(goal, modeDraft)}
+                back={() => setAsking(false)}
+              />
             ) : !meeting ? (
               <div className="idle">
                 <button className="big-play" aria-label="Empezar reunión" title="Empezar reunión · Ctrl Alt M" onClick={ask}>
@@ -492,11 +507,31 @@ function PlayButton({ meeting, paused, disabled, ask }: { meeting: boolean; paus
   );
 }
 
-/** ▶ with no meeting (entry 116): what «Yo» wants to get out of it, before Pista starts to listen. Skippable: Enter or
- *  «Empezar» start, «Empezar sin objetivo» starts without one, Esc goes back. */
-function GoalCard(props: { value: string; set: (v: string) => void; start: (goal: string) => void; back: () => void }) {
+/** ▶ with no meeting (entry 116): the mode (Phase 10c: General unless Consultoría is chosen) and what «Yo» wants to
+ *  get out of it, before Pista starts to listen. Skippable: Enter or «Empezar» start, «Empezar sin objetivo» starts
+ *  without one, Esc goes back. The mode does not change once the meeting started. */
+function GoalCard(props: {
+  value: string;
+  set: (v: string) => void;
+  mode: MeetingMode;
+  setMode: (m: MeetingMode) => void;
+  start: (goal: string) => void;
+  back: () => void;
+}) {
   return (
     <div className="start">
+      <div className="mode-pick">
+        <span className="k" id="mode-k">
+          Modo
+        </span>
+        <div className="seg2" role="radiogroup" aria-labelledby="mode-k">
+          {MODES.map((m) => (
+            <button key={m} role="radio" data-mode={m} aria-checked={props.mode === m} onClick={() => props.setMode(m)}>
+              {MODE_LABEL[m]}
+            </button>
+          ))}
+        </div>
+      </div>
       <h3>¿Qué quieres lograr?</h3>
       <p className="lead">Pista lo tiene en cuenta al sugerir, en las notas y en el brief.</p>
       <textarea
@@ -531,8 +566,9 @@ function GoalCard(props: { value: string; set: (v: string) => void; start: (goal
   );
 }
 
-/** The goal during the meeting, with «Cambiar» (entry 116): the next Sugerir and the next pass of the note-taker use it. */
-function GoalStrip({ goal }: { goal: string }) {
+/** The goal during the meeting, with «Cambiar» (entry 116): the next Sugerir and the next pass of the note-taker use it.
+ *  The mode shows beside it (Phase 10c), and does not change during the meeting. */
+function GoalStrip({ goal, mode }: { goal: string; mode: MeetingMode }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(goal);
   const ok = () => {
@@ -567,6 +603,9 @@ function GoalStrip({ goal }: { goal: string }) {
     <div className="goal-strip">
       <span className="k">Objetivo</span>
       <span className={'v' + (goal ? '' : ' none')}>{goal || 'Sin objetivo'}</span>
+      <span className="pill mode" title="El modo de esta reunión. No se cambia con la reunión en curso.">
+        {MODE_LABEL[mode]}
+      </span>
       <button className="mini" onClick={() => (setValue(goal), setEditing(true))}>
         {goal ? 'Cambiar' : 'Agregar'}
       </button>
@@ -599,7 +638,7 @@ function SavedCard({ m, open }: { m: SavedMeeting; open: () => void }) {
 
 /** The tab Notas (Phase 7, entry 82): «Mis notas», a notebook that is saved on its own and goes to «Sugerir» as
  *  context (before ▶ it prepares the next meeting, entry 89), and «Notas de Pista», what the AI note-taker writes in
- *  the sections of the consulting mode, with its switch. */
+ *  the sections of the meeting's mode (Phase 10c), with its switch. */
 function NotesPane(props: {
   state: OverlayState;
   seg: Seg;
@@ -619,7 +658,7 @@ function NotesPane(props: {
     const text =
       seg === 'mine'
         ? props.mine
-        : NOTE_SECTIONS.filter((s) => ai[s].length)
+        : ALL_SECTIONS.filter((s) => ai[s].length)
             .map((s) => [s, ...ai[s].map((p) => `- ${p}`)].join('\n'))
             .join('\n\n');
     api.copy(text);
@@ -674,7 +713,7 @@ function NotesPane(props: {
         <div className="notes-body ai">
           {meta && <p className={'ai-meta' + (meta.warn ? ' off' : '')}>{meta.text}</p>}
           {meeting ? (
-            NOTE_SECTIONS.map((s) => (
+            visibleSections(ai, meeting.mode).map((s) => (
               <div className="ai-sec" key={s}>
                 <h4>{s}</h4>
                 <ul>

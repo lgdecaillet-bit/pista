@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyNotes, formatNotes, type Notes } from '../shared/notes';
+import { CONSULTING_SECTIONS, emptyNotes, formatNotes, type Notes } from '../shared/notes';
 import { EMPTY_PROFILE } from '../shared/profile';
 import { Notetaker, notesSystemPrompt, type NoteLine } from './notetaker';
 import { BrainError, type Brain, type BrainRequest, type Usage } from './provider';
@@ -63,13 +63,16 @@ function setup(o: { on?: boolean } = {}) {
   return { nt, brain, calls, seen, problems, say, at: (ms: number) => (t = ms) };
 }
 
+/** The tests of Phase 7 run in Consultoría, the only mode then. */
+const CONS = { mode: 'consultoria' } as const;
+
 const S1 = '## Situación\n- Distribuidora que crece rápido.\n## Dolores\n- Atrasos en las entregas.\n## Datos\n- 180 pedidos al día.\n## Hipótesis\n## Por confirmar\n## Próximos pasos';
 
 describe('Notetaker', () => {
   it('lleva el perfil y el objetivo en cada pasada, y el objetivo nuevo desde la siguiente', async () => {
     const { nt, calls, say } = setup();
     const profile = { ...EMPTY_PROFILE, name: 'Ana Rojas', offer: 'Diagnóstico de bodega.' };
-    nt.start(1, undefined, { profile, goal: 'Entender los atrasos' });
+    nt.start(1, emptyNotes(), { ...CONS, profile, goal: 'Entender los atrasos' });
     say(12);
     expect(calls[0].req.system).toContain('Perfil de «Yo»');
     expect(calls[0].req.system).toContain('Lo que «Yo» quiere lograr en esta reunión: Entender los atrasos');
@@ -82,15 +85,15 @@ describe('Notetaker', () => {
   });
 
   it('sin perfil ni objetivo, las reglas de siempre; con «Personal», sin la consultoría', () => {
-    expect(notesSystemPrompt({ profile: EMPTY_PROFILE, goal: ' ' })).toBe(notesSystemPrompt());
-    expect(notesSystemPrompt()).toContain('consultoría');
-    const personal = notesSystemPrompt({ profile: { ...EMPTY_PROFILE, use: 'personal', name: 'Ana' } });
+    expect(notesSystemPrompt({ ...CONS, profile: EMPTY_PROFILE, goal: ' ' })).toBe(notesSystemPrompt(CONS));
+    expect(notesSystemPrompt(CONS)).toContain('consultoría');
+    const personal = notesSystemPrompt({ ...CONS, profile: { ...EMPTY_PROFILE, use: 'personal', name: 'Ana' } });
     expect(personal).not.toContain('consultoría');
     expect(personal).toContain('vida personal');
   });
   it('a los 90 s llama solo si hay frases nuevas', async () => {
     const { nt, calls, say, at } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     at(91_000);
     nt.check();
     expect(calls).toHaveLength(0); // 90 s without lines: nothing to note
@@ -101,7 +104,7 @@ describe('Notetaker', () => {
 
   it('una frase espera a que pasen los 90 s desde la última pasada', async () => {
     const { nt, calls, say, at } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     at(10_000);
     say(1);
     at(89_000);
@@ -114,7 +117,7 @@ describe('Notetaker', () => {
 
   it('llama apenas hay 12 frases nuevas, sin esperar los 90 s', async () => {
     const { nt, calls, say, at } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     at(5_000);
     say(11);
     expect(calls).toHaveLength(0);
@@ -126,7 +129,7 @@ describe('Notetaker', () => {
 
   it('apagado no llama nunca, y lo dicho mientras estaba apagado no se manda después', async () => {
     const { nt, calls, say, at } = setup({ on: false });
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     say(30);
     at(500_000);
     nt.check();
@@ -145,14 +148,14 @@ describe('Notetaker', () => {
   it('sin cerebro (sin clave de Claude) no llama', async () => {
     const { nt, calls, say } = setup();
     nt.setBrain(null);
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     say(20);
     expect(calls).toHaveLength(0);
   });
 
   it('en pausa no empieza ninguna pasada; al seguir, sí', async () => {
     const { nt, calls, say } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     nt.setPaused(true);
     say(12);
     expect(calls).toHaveLength(0);
@@ -162,13 +165,13 @@ describe('Notetaker', () => {
 
   it('une las notas: manda las que tiene, conserva las secciones y descarta las inventadas', async () => {
     const { nt, calls, seen, say } = setup();
-    nt.start(7);
+    nt.start(7, emptyNotes(), CONS);
     say(12);
     await calls[0].answer(S1);
     expect(seen).toHaveLength(1);
     expect(seen[0].meetingId).toBe(7);
     expect(seen[0].notes['Datos']).toEqual(['180 pedidos al día.']);
-    expect(seen[0].text).toBe(formatNotes(seen[0].notes));
+    expect(seen[0].text).toBe(formatNotes(seen[0].notes, CONSULTING_SECTIONS));
     say(12);
     // The next pass gets the notes so far and, as context, the last lines already noted.
     expect(calls[1].req.history).toContain('## Datos\n- 180 pedidos al día.');
@@ -188,7 +191,7 @@ describe('Notetaker', () => {
 
   it('una respuesta sin ninguna sección no borra nada y se avisa', async () => {
     const { nt, calls, seen, problems, say } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     say(12);
     await calls[0].answer(S1);
     say(12);
@@ -200,7 +203,7 @@ describe('Notetaker', () => {
 
   it('una respuesta cortada en su tope suma lo nuevo sin quitar lo anterior', async () => {
     const { nt, calls, seen, say } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     say(12);
     await calls[0].answer(S1);
     say(12);
@@ -212,7 +215,7 @@ describe('Notetaker', () => {
 
   it('una frase que sale de la transcripción (eco, apuesta reemplazada) sale también de la cola', async () => {
     const { nt, calls, say } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     say(11);
     nt.remove([3, 4]);
     say(2);
@@ -224,7 +227,7 @@ describe('Notetaker', () => {
 
   it('apagarlo cancela la pasada en curso y deja lo ya anotado', async () => {
     const { nt, calls, seen, say } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     say(12);
     await calls[0].answer(S1);
     say(12);
@@ -238,7 +241,7 @@ describe('Notetaker', () => {
 
   it('al terminar hace una última pasada con lo que faltaba, después de la que estaba en curso', async () => {
     const { nt, calls, seen, say } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     say(12);
     say(3); // these wait: there is a pass out
     expect(calls).toHaveLength(1);
@@ -256,11 +259,11 @@ describe('Notetaker', () => {
 
   it('el tope de tiempo no pierde el resultado: llega tarde y va a su reunión, no a la siguiente', async () => {
     const { nt, calls, seen, say } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     say(12);
     // The cap is 5 ms: finish() resolves before the AI answers.
     await nt.finish(5);
-    nt.start(2);
+    nt.start(2, emptyNotes(), CONS);
     say(12);
     expect(calls).toHaveLength(2);
     await calls[0].answer(S1);
@@ -274,14 +277,14 @@ describe('Notetaker', () => {
 
   it('sin frases pendientes, terminar no llama', async () => {
     const { nt, calls } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     await nt.finish(1000);
     expect(calls).toHaveLength(0);
   });
 
   it('salir de Pista cancela todo y no avisa nada más', async () => {
     const { nt, calls, seen, say } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     say(12);
     nt.stop();
     expect(calls[0].aborted()).toBe(true);
@@ -291,7 +294,7 @@ describe('Notetaker', () => {
 
   it('si falla, las frases esperan y no reintenta hasta la próxima vuelta', async () => {
     const { nt, calls, problems, say, at } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     say(12);
     await calls[0].fail(new BrainError('network', 'No hay conexión con Anthropic.'));
     expect(problems[0].error.message).toBe('No hay conexión con Anthropic.');
@@ -306,7 +309,7 @@ describe('Notetaker', () => {
 
   it('lleva el gasto de cada pasada', async () => {
     const { nt, brain, calls, say } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     say(12);
     await calls[0].answer(S1, { input: 1000, output: 300 });
     say(12);
@@ -319,14 +322,14 @@ describe('Notetaker', () => {
     const { nt, calls, say } = setup();
     const notes = emptyNotes();
     notes['Datos'] = ['Cuatro personas por turno.'];
-    nt.start(3, notes);
+    nt.start(3, notes, CONS);
     say(12);
     expect(calls[0].req.history).toContain('- Cuatro personas por turno.');
   });
 
   it('no manda más de 40 frases por pasada; las otras van en la siguiente', async () => {
     const { nt, calls } = setup();
-    nt.start(1);
+    nt.start(1, emptyNotes(), CONS);
     nt.setPaused(true);
     const lines: NoteLine[] = Array.from({ length: 50 }, (_, i) => ({ id: i + 1, speaker: 'ellos', text: `Frase ${i + 1}.` }));
     lines.forEach((l) => nt.add(l));

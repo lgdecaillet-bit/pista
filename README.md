@@ -26,9 +26,12 @@ Pista se queda a un costado de la pantalla mientras hablas por Meet, Zoom, Teams
    Si falta un dato que solo tú sabes, como un precio, deja un hueco para que lo completes. Si lo escribiste en tu
    **Perfil**, usa el tuyo.
 4. **Sabe quién eres y a qué vas**: en el **Perfil** escribes qué ofreces, tus precios y tus reglas, y agregas PDF o
-   Word que Claude resume una vez. Al pulsar ▶ anotas el objetivo de la reunión, si quieres.
+   Word que Claude resume una vez. Al pulsar ▶ eliges el modo de la reunión, **General** o **Consultoría**, y anotas el
+   objetivo, si quieres. Cada modo puede llevar tu contexto: lo que Pista debe tener en cuenta en ese tipo de reunión.
 5. **Toma notas**: las tuyas, en un cuaderno que Pista tiene en cuenta al sugerir, y, si lo prendes, las de un
-   anotador IA que ordena la reunión en situación, dolores, datos, hipótesis, lo que falta confirmar y los próximos pasos.
+   anotador IA que ordena la reunión según el modo: en **General**, los temas, los datos, lo que falta confirmar y los
+   próximos pasos; en **Consultoría**, la situación, los dolores, los datos, las hipótesis, lo que falta confirmar y los
+   próximos pasos.
 6. **Guarda cada reunión en tu computador**, con su transcripción, sus sugerencias y sus notas. No se sube a ningún lado.
 7. **Arma el brief** de una reunión que terminó, si lo pides con **Generar brief** en la Central: un resumen sencillo
    con los puntos clave, las decisiones, los compromisos de cada quien y las preguntas que quedaron abiertas, listo para
@@ -88,8 +91,10 @@ el texto, directo a Claude.
 ## Usar
 
 - Pista abre **sin reunión y sin escuchar**. Cuando empiece la llamada, pulsa **▶** (o <kbd>Ctrl</kbd> <kbd>Alt</kbd>
-  <kbd>M</kbd>): Pista te pregunta qué quieres lograr. Escríbelo y pulsa **Empezar** (o <kbd>Enter</kbd>), o
-  **Empezar sin objetivo**. El objetivo se cambia durante la reunión, arriba en **En vivo**. Al final pulsa **Terminar**, abajo en la ventanita, y confírmalo: la reunión queda guardada. Si sales de
+  <kbd>M</kbd>): Pista te pregunta qué quieres lograr. Arriba eliges el modo: viene siempre **General**; si es una
+  consultoría, elige **Consultoría**. Escribe el objetivo y pulsa **Empezar** (o <kbd>Enter</kbd>), o
+  **Empezar sin objetivo**. El objetivo se cambia durante la reunión, arriba en **En vivo**, donde también se ve el
+  modo; el modo no se cambia con la reunión en curso. Al final pulsa **Terminar**, abajo en la ventanita, y confírmalo: la reunión queda guardada. Si sales de
   Pista con la reunión abierta, se termina y se guarda sola.
 - <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>H</kbd> muestra u oculta la ventanita.
 - **Sugerir** (el botón naranja de la barra, o <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd>): cuando te pregunten algo,
@@ -117,6 +122,11 @@ el texto, directo a Claude.
     Sugerir, el anotador y el brief. En **Marca** subes tu logo (PNG o SVG, hasta 2 MB), eliges dos colores y una
     letra, y ves cómo queda la hoja del brief. La marca se usa solo en esa hoja y en el PDF: nunca va a Claude. Si un
     color se lee mal sobre blanco, Pista usa uno más oscuro del mismo tono.
+  - **Modos**: **General** y **Consultoría**. Al abrir uno ves qué hace, las secciones de sus notas y **tu contexto**:
+    lo que Pista debe saber para ayudarte en ese tipo de reunión (por ejemplo, «Asesoro pymes de logística; me interesa
+    detectar cuellos de botella en bodega»), hasta 2.000 caracteres. Va a Claude solo dentro de Sugerir, el anotador y
+    el brief de las reuniones de ese modo, y cuenta desde la próxima reunión. **Borrar contexto** deja el modo como
+    viene.
   - **Conexiones**: tus claves de Groq y de Claude, los atajos y la privacidad.
 
   <kbd>Esc</kbd> o **Cerrar** los cierra. Como la ventanita, no salen cuando compartes pantalla. Al terminar una reunión,
@@ -152,6 +162,9 @@ npm start
 - Con `--brief`, la prueba con audio también pide el brief al terminar y lo deja en el resultado.
 - `--perfil=archivo.json` le da a la prueba con audio un perfil de ejemplo (no toca el tuyo) y `--objetivo="…"`, el
   objetivo de la reunión.
+- `--modo=general` o `--modo=consultoria` elige el modo de la reunión de prueba (sin la opción, General, como en la
+  app; para comparar con las corridas de antes de los modos, usa Consultoría) y `--contexto-modo="…"` le da un contexto
+  a ese modo, sin tocar el tuyo.
 - `--exportar-pdf`, junto con `--brief`, también guarda el brief en PDF al terminar y deja su archivo, su peso y sus
   páginas en el resultado. `--logo=archivo.png` (o `.svg`) le agrega un logo al perfil de ejemplo.
 - `--pdf-de-prueba=carpeta` arma solo el PDF del último brief guardado en `carpeta/pista-prueba.db` (una copia, sin
@@ -170,10 +183,10 @@ descarga apunta siempre a la última.
 
 Pista no tiene servidor propio. El audio va a Groq y el texto a Claude, con tus claves, y sin reunión o en pausa no se
 envía nada. A Claude va texto solo cuando pulsas Sugerir y, si prendiste el anotador IA, cada cierto tiempo durante la
-reunión, cuando pulsas Generar brief en la Central y cuando pulsas Resumir en un documento del Perfil. Tu Perfil y el
-objetivo van solo dentro de esos pedidos. Las reuniones, sus notas y sus briefs se guardan solo en tu computador, en
+reunión, cuando pulsas Generar brief en la Central y cuando pulsas Resumir en un documento del Perfil. Tu Perfil, el
+objetivo y el contexto de cada modo van solo dentro de esos pedidos. Las reuniones, sus notas y sus briefs se guardan solo en tu computador, en
 `%APPDATA%\pista\pista.db`, y cada una se borra desde la Central; el Perfil, en `%APPDATA%\pista\perfil.json` y la
-carpeta `perfil`, y se borra con **Borrar mi perfil**. La marca de tus briefs (logo, colores y letra) se queda en tu
+carpeta `perfil`, y se borra con **Borrar mi perfil**; el contexto de los modos, en `%APPDATA%\pista\modos.json`. La marca de tus briefs (logo, colores y letra) se queda en tu
 computador y no se envía; **Exportar PDF** guarda la hoja en Descargas sin enviarla.
 Todo el detalle está en la [política de privacidad](PRIVACIDAD.md).
 

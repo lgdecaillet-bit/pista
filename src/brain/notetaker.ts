@@ -1,5 +1,5 @@
 // The AI note-taker (entry 82 of the bitácora): during the meeting it keeps «Notas de Pista», in the sections of the
-// consulting mode (entry 58). Every 90 s with new lines, or as soon as there are 12 new lines, it sends Claude the
+// meeting's mode (entries 58 and 129). Every 90 s with new lines, or as soon as there are 12 new lines, it sends Claude the
 // notes so far and the new lines, and gets the notes back, updated.
 //
 // It only works with a meeting in progress, not paused, with its switch on and with a key. Off, it makes no call at
@@ -8,7 +8,8 @@
 // meeting, never the next one (like keepLate in main).
 //
 // No Electron here: lines come in through add(), notes go out through the events.
-import { NOTE_HINTS, NOTE_SECTIONS, emptyNotes, formatNotes, mergeNotes, type Notes } from '../shared/notes';
+import { NOTE_HINTS, formatNotes, mergeNotes, sectionsOf, type Notes } from '../shared/notes';
+import { modeContextBlock, type MeetingMode } from '../shared/modes';
 import type { Speaker } from '../shared/ipc';
 import { BrainError, NO_USAGE, addUsage, costUsd, type Brain, type Usage } from './provider';
 import { profileBlock, type Profile } from '../shared/profile';
@@ -85,52 +86,75 @@ interface Session {
 
 const NAME: Record<Speaker, string> = { yo: 'Yo', ellos: 'Ellos' };
 
-/** What the note-taker knows of «Yo» before the meeting (Phase 10a): the profile and what they want to get out of it. */
+/** What the note-taker knows of the meeting before it starts: its mode (Phase 10c), the profile and what «Yo» wants to
+ *  get out of it (Phase 10a), and the context «Yo» wrote for that mode (entry 129). The mode never changes during the
+ *  meeting: its notes would have to move between sections. */
 export interface NotesContext {
+  mode: MeetingMode;
   profile?: Profile | null;
   goal?: string;
+  /** The copy the meeting keeps of the context of its mode ('' if none). */
+  modeContext?: string;
 }
 
+/** How Consultoría frames the meeting (the note-taker of v0.5.0, as it was). */
 const WORK = 'que está haciendo una consultoría: entiende un problema de «Ellos» para proponer cómo resolverlo';
-/** With «Personal» (entry 115) the business focus goes: the sections stay, read for a meeting of their own life. */
+/** With «Personal» (entry 115) the business focus goes: the sections stay, read for a meeting of their own life. Only
+ *  in Consultoría: General is already neutral. */
 const PERSONAL = 'en una reunión de su vida personal (un trámite, una cita, una entrevista): entiende qué pasa y qué hay que hacer';
+/** How General frames it (entry 129): any meeting, of work or of their own life. */
+const GENERAL = 'en una reunión de trabajo o de su vida personal: entiende de qué se habla, qué se acuerda y qué hay que hacer';
 
-const RULES = `Eres el anotador de Pista. Durante una reunión en vivo llevas las notas de «Yo», la persona a la que ayudas, ${WORK}. Recibes las notas que llevas hasta ahora y las frases nuevas de la transcripción. Devuelves las notas completas, actualizadas.
+const COUNT: Record<number, string> = { 4: 'cuatro', 6: 'seis' };
 
-Formato, siempre igual: estos seis títulos, en este orden, cada uno en su propia línea y empezando con «## »:
-${NOTE_SECTIONS.map((s) => `## ${s}: ${NOTE_HINTS[s]}`).join('\n')}
+/** The fixed part of the note-taker's prompt, for a mode. With Consultoría it is, letter by letter, the one of v0.5.0. */
+function rules(mode: MeetingMode): string {
+  const sections = sectionsOf(mode);
+  const consulting = mode === 'consultoria';
+  return `Eres el anotador de Pista. Durante una reunión en vivo llevas las notas de «Yo», la persona a la que ayudas, ${consulting ? WORK : GENERAL}. Recibes las notas que llevas hasta ahora y las frases nuevas de la transcripción. Devuelves las notas completas, actualizadas.
+
+Formato, siempre igual: estos ${COUNT[sections.length]} títulos, en este orden, cada uno en su propia línea y empezando con «## »:
+${sections.map((s) => `## ${s}: ${NOTE_HINTS[s]}`).join('\n')}
 (Lo que va después de los dos puntos explica la sección: no lo escribas. Escribe solo «## » y el nombre.)
 
 Reglas:
 - Debajo de cada título, puntos que empiezan con «- », de 20 palabras como máximo. Seis puntos como mucho por sección: junta o resume los que se parecen.
 - Si una sección no tiene nada, deja solo su título.
 - Conserva lo anotado: agrega lo nuevo, corrige lo que las frases nuevas cambian y quita lo repetido. No borres un punto salvo que lo nuevo lo contradiga o ya esté en otro.
-- Solo lo que se dijo. Nunca inventes datos, cifras ni nombres. Las hipótesis se deducen de lo dicho y no se presentan como hechos.
+- Solo lo que se dijo. Nunca inventes datos, cifras ni nombres.${consulting ? ' Las hipótesis se deducen de lo dicho y no se presentan como hechos.' : ''}
 - Escribe los puntos en el idioma de la reunión; los títulos van siempre tal cual.
 - La transcripción sale de un reconocimiento de voz y puede tener errores. Si una frase no se entiende, no la anotes.
 - Responde solo con las notas: nada antes ni después.`;
+}
 
-export function notesSystemPrompt(ctx?: NotesContext): string {
-  const profile = profileBlock(ctx?.profile);
-  const goal = ctx?.goal?.trim();
-  const rules = ctx?.profile?.use === 'personal' && profile ? RULES.replace(WORK, PERSONAL) : RULES;
-  if (!profile && !goal) return rules;
-  const known = [profile, goal ? `Lo que «Yo» quiere lograr en esta reunión: ${goal}` : ''].filter(Boolean).join('\n\n');
-  return `${rules}\n\nLo que sabes de «Yo» antes de la reunión. Úsalo para entender y ordenar lo que se dice, no para anotarlo: en las notas va solo lo que se dijo.\n\n${known}`;
+export function notesSystemPrompt(ctx: NotesContext): string {
+  const profile = profileBlock(ctx.profile);
+  const goal = ctx.goal?.trim();
+  const base = rules(ctx.mode);
+  const r = ctx.mode === 'consultoria' && ctx.profile?.use === 'personal' && profile ? base.replace(WORK, PERSONAL) : base;
+  const parts = [r];
+  if (profile || goal) {
+    const known = [profile, goal ? `Lo que «Yo» quiere lograr en esta reunión: ${goal}` : ''].filter(Boolean).join('\n\n');
+    parts.push(`Lo que sabes de «Yo» antes de la reunión. Úsalo para entender y ordenar lo que se dice, no para anotarlo: en las notas va solo lo que se dijo.\n\n${known}`);
+  }
+  const mode = modeContextBlock(ctx.mode, ctx.modeContext, 'Úsalo para saber en qué fijarte y cómo ordenar lo que se dice, no para anotarlo: en las notas va solo lo que se dijo.');
+  if (mode) parts.push(mode);
+  return parts.join('\n\n');
 }
 
 const said = (lines: NoteLine[]) => lines.map((l) => `${NAME[l.speaker]}: ${l.text}`).join('\n');
 
-/** The notes so far, and the lines that were already noted, as context. */
-export function notesHistory(notes: Notes, noted: NoteLine[]): string {
-  const empty = NOTE_SECTIONS.every((s) => !notes[s].length);
-  const parts = [`Notas hasta ahora:\n${empty ? '(todavía no hay notas)' : formatNotes(notes)}`];
+/** The notes so far (the sections of the mode), and the lines that were already noted, as context. */
+export function notesHistory(notes: Notes, noted: NoteLine[], mode: MeetingMode): string {
+  const sections = sectionsOf(mode);
+  const empty = sections.every((s) => !notes[s].length);
+  const parts = [`Notas hasta ahora:\n${empty ? '(todavía no hay notas)' : formatNotes(notes, sections)}`];
   if (noted.length) parts.push(`Lo último que ya anotaste, solo como contexto:\n${said(noted)}`);
   return parts.join('\n\n');
 }
 
-export function notesRequest(lines: NoteLine[]): string {
-  return `Frases nuevas de la transcripción:\n${said(lines)}\n\nDevuelve las notas completas y actualizadas, con los seis títulos.`;
+export function notesRequest(lines: NoteLine[], mode: MeetingMode): string {
+  return `Frases nuevas de la transcripción:\n${said(lines)}\n\nDevuelve las notas completas y actualizadas, con los ${COUNT[sectionsOf(mode).length]} títulos.`;
 }
 
 export class Notetaker {
@@ -193,8 +217,8 @@ export class Notetaker {
     this.syncTimer();
   }
 
-  /** A meeting starts: a new session, with the notes it may already have. */
-  start(meetingId: number, notes: Notes = emptyNotes(), context: NotesContext = {}): void {
+  /** A meeting starts: a new session, with the notes it may already have, in its mode. */
+  start(meetingId: number, notes: Notes, context: NotesContext): void {
     if (this.current) this.kill(this.current);
     const s: Session = {
       meetingId,
@@ -215,9 +239,10 @@ export class Notetaker {
     this.syncTimer();
   }
 
-  /** The goal changed during the meeting, or the profile: the next pass already knows it. */
-  setContext(context: NotesContext): void {
-    if (this.current) this.current.context = context;
+  /** The goal changed during the meeting, or the profile: the next pass already knows it. The mode stays. */
+  setContext(context: Pick<NotesContext, 'profile' | 'goal'>): void {
+    const s = this.current;
+    if (s) s.context = { ...s.context, profile: context.profile, goal: context.goal };
   }
 
   /** The meeting's pause: no pass starts while it lasts (one already out finishes). */
@@ -294,8 +319,8 @@ export class Notetaker {
         const usage = await brain.stream(
           {
             system: notesSystemPrompt(s.context),
-            history: notesHistory(s.notes, s.noted),
-            live: notesRequest(batch),
+            history: notesHistory(s.notes, s.noted, s.context.mode),
+            live: notesRequest(batch, s.context.mode),
             maxTokens: this.o.maxTokens,
             signal: abort.signal,
           },
@@ -304,7 +329,8 @@ export class Notetaker {
         this.count(usage);
         if (abort.signal.aborted || s.dead) return;
         const cut = usage.output >= this.o.maxTokens;
-        const merged = mergeNotes(s.notes, raw, cut);
+        const sections = sectionsOf(s.context.mode);
+        const merged = mergeNotes(s.notes, raw, cut, sections);
         // The lines went in this pass: out of the queue, and the last ones stay as context.
         s.pending = s.pending.filter((l) => !batch.includes(l));
         s.noted = [...s.noted, ...batch].slice(-this.o.contextLines);
@@ -318,8 +344,8 @@ export class Notetaker {
           );
           return;
         }
-        const text = formatNotes(merged);
-        if (text === formatNotes(s.notes)) return;
+        const text = formatNotes(merged, sections);
+        if (text === formatNotes(s.notes, sections)) return;
         s.notes = merged;
         this.events.onNotes(s.meetingId, structuredClone(merged), text);
       } catch (error) {

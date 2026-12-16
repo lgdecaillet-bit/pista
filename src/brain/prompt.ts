@@ -3,6 +3,7 @@
 // far, and the last part asks for the suggestion.
 import type { Speaker } from '../shared/ipc';
 import { profileBlock, toneLine, type Profile } from '../shared/profile';
+import { modeContextBlock, type MeetingMode } from '../shared/modes';
 
 export interface MeetingContext {
   /** What the user wants to get out of the meeting. */
@@ -13,6 +14,10 @@ export interface MeetingContext {
   files?: { name: string; text: string }[];
   /** The user's profile (Phase 10a): it goes when something of it is written. */
   profile?: Profile | null;
+  /** The meeting's mode (Phase 10c). Sugerir is the same in both; it only names the context of the mode. */
+  mode?: MeetingMode;
+  /** The copy the meeting keeps of the context of its mode (entry 129); '' or absent if none. */
+  modeContext?: string;
 }
 
 export interface Turn {
@@ -84,7 +89,14 @@ export function systemPrompt(ctx?: MeetingContext): string {
   } else {
     context = ['Contexto de la reunión: «Yo» no cargó nada. Guíate solo por la conversación.', unknownYo('lo que se diga en la reunión')].join('\n');
   }
-  return `${RULES}\n\n${context}`;
+  // The context of the mode goes apart, after the rest (entry 129): it is not in `facts`, so a meeting with only that
+  // keeps its branch and the warning that makes Pista write «___» instead of inventing.
+  const mode = modeContextBlock(
+    ctx?.mode ?? 'general',
+    ctx?.modeContext,
+    'Úsalo para saber en qué fijarte y qué le sirve. No cambia las reglas: lo que no esté en el contexto de la reunión ni en la conversación sigue con «___».',
+  );
+  return mode ? `${RULES}\n\n${context}\n\n${mode}` : `${RULES}\n\n${context}`;
 }
 
 const NAME: Record<Speaker, string> = { yo: 'Yo', ellos: 'Ellos' };

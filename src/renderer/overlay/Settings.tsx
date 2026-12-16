@@ -1,11 +1,11 @@
-// What the sphere opens (entries 82, 84 and 119): the settings, beside the column, with a menu of modules on the left,
-// Central | Perfil | Conexiones, as in the mockups pista-v2.html and pista-v3.html (.settings / .s-nav). Modos comes
-// in 10c. They stay in the invisible overlay: the
-// window widens while they are open and goes back to its width when they close.
+// What the sphere opens (entries 82, 84, 119 and 129): the settings, beside the column, with a menu of modules on the
+// left, Central | Perfil | Modos | Conexiones, as in the mockups pista-v2.html and pista-v3.html (.settings / .s-nav).
+// They stay in the invisible overlay: the window widens while they are open and goes back to its width when they close.
 import { useEffect, useMemo, useState } from 'react';
 import type { KeyName, MeetingSummary, OverlayState, SettingsModule } from '../../shared/ipc';
 import { Central } from './Central';
 import { Conexiones } from './Conexiones';
+import { Modos } from './Modos';
 import { Perfil } from './Perfil';
 import { api } from './ui';
 
@@ -55,6 +55,7 @@ export function Settings(props: {
           [
             ['central', 'Central'],
             ['perfil', 'Perfil'],
+            ['modos', 'Modos'],
             ['conexiones', 'Conexiones'],
           ] as const
         ).map(([id, name]) => (
@@ -82,6 +83,8 @@ export function Settings(props: {
           />
         ) : module === 'perfil' ? (
           <Perfil tick={props.profileTick} connectClaude={props.connectClaude} brandAsked={brandAsked} />
+        ) : module === 'modos' ? (
+          <Modos />
         ) : (
           <Conexiones state={props.state} editFirst={editKey} />
         )}

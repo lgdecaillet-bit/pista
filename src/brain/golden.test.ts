@@ -1,6 +1,7 @@
 // The golden rule of Phase 10c (entry 129 of the bitácora): Consultoría without a context of its mode asks Claude
 // exactly what v0.5.0 asked. The texts of v0.5.0 were saved from `main` (b8b5708) in golden-v050.json, before any
-// change; the other tests compare each function with itself, so they would not see a change in the requests.
+// change (commit «Fase 10c, paso 1»); the other tests compare each function with itself, so they would not see a
+// change in the requests. Since then the calls say the mode, Consultoría; the texts are the same file.
 //
 // To write the file again (only on purpose, never to make this test pass): PISTA_GOLDEN_WRITE=1 npx vitest run golden
 import fs from 'node:fs';
@@ -53,29 +54,32 @@ const MEETING: BriefInput = {
 /** The date line depends on the computer's time zone and language: it is the same function before and after. */
 const noDate = (s: string) => s.replace(/^Fecha: .*$/m, 'Fecha: (la fecha)');
 
+/** Consultoría without a context of its mode, as every request of v0.5.0 was. */
+const C = 'consultoria' as const;
+
 function texts(): Record<string, string> {
   return {
-    'sugerir/sin-nada': systemPrompt(),
-    'sugerir/vacio': systemPrompt({}),
-    'sugerir/notas': systemPrompt({ notes: 'Precio: 100 USD' }),
-    'sugerir/objetivo': systemPrompt({ goal: 'Cerrar la propuesta' }),
-    'sugerir/perfil': systemPrompt({ profile: WORK }),
-    'sugerir/perfil-vacio': systemPrompt({ profile: EMPTY_PROFILE, notes: 'algo' }),
-    'sugerir/todo': systemPrompt({ profile: WORK, goal: 'Cerrar', notes: 'Mis apuntes', files: [{ name: 'a.txt', text: 'Texto' }] }),
-    'sugerir/personal': systemPrompt({ profile: PERSONAL, goal: 'Pedir cita' }),
-    'anotador/sin-nada': notesSystemPrompt(),
-    'anotador/vacio': notesSystemPrompt({}),
-    'anotador/objetivo': notesSystemPrompt({ goal: 'Entender el problema' }),
-    'anotador/perfil': notesSystemPrompt({ profile: WORK, goal: 'Entender el problema' }),
-    'anotador/personal': notesSystemPrompt({ profile: PERSONAL }),
-    'anotador/pedido': notesRequest(LINES),
-    'anotador/historia-vacia': notesHistory(emptyNotes(), []),
-    'anotador/historia': notesHistory(NOTES, LINES),
+    'sugerir/sin-nada': systemPrompt({ mode: C }),
+    'sugerir/vacio': systemPrompt({ mode: C, modeContext: '' }),
+    'sugerir/notas': systemPrompt({ mode: C, notes: 'Precio: 100 USD' }),
+    'sugerir/objetivo': systemPrompt({ mode: C, goal: 'Cerrar la propuesta' }),
+    'sugerir/perfil': systemPrompt({ mode: C, profile: WORK }),
+    'sugerir/perfil-vacio': systemPrompt({ mode: C, profile: EMPTY_PROFILE, notes: 'algo' }),
+    'sugerir/todo': systemPrompt({ mode: C, profile: WORK, goal: 'Cerrar', notes: 'Mis apuntes', files: [{ name: 'a.txt', text: 'Texto' }] }),
+    'sugerir/personal': systemPrompt({ mode: C, profile: PERSONAL, goal: 'Pedir cita' }),
+    'anotador/sin-nada': notesSystemPrompt({ mode: C }),
+    'anotador/vacio': notesSystemPrompt({ mode: C, modeContext: '  ' }),
+    'anotador/objetivo': notesSystemPrompt({ mode: C, goal: 'Entender el problema' }),
+    'anotador/perfil': notesSystemPrompt({ mode: C, profile: WORK, goal: 'Entender el problema' }),
+    'anotador/personal': notesSystemPrompt({ mode: C, profile: PERSONAL }),
+    'anotador/pedido': notesRequest(LINES, C),
+    'anotador/historia-vacia': notesHistory(emptyNotes(), [], C),
+    'anotador/historia': notesHistory(NOTES, LINES, C),
     'brief/reglas': briefSystemPrompt(),
-    'brief/contexto': noDate(briefContext(MEETING)),
-    'brief/contexto-objetivo': noDate(briefContext({ ...MEETING, goal: 'Cerrar', mine: '', ai: '', guests: [] })),
-    'brief/contexto-perfil': noDate(briefContext({ ...MEETING, goal: 'Cerrar', profile: WORK })),
-    'brief/contexto-personal': noDate(briefContext({ ...MEETING, profile: PERSONAL })),
+    'brief/contexto': noDate(briefContext({ ...MEETING, mode: C })),
+    'brief/contexto-objetivo': noDate(briefContext({ ...MEETING, mode: C, goal: 'Cerrar', mine: '', ai: '', guests: [], modeContext: '' })),
+    'brief/contexto-perfil': noDate(briefContext({ ...MEETING, mode: C, goal: 'Cerrar', profile: WORK })),
+    'brief/contexto-personal': noDate(briefContext({ ...MEETING, mode: C, profile: PERSONAL })),
     'brief/pedido': briefRequest('[0:03] Ellos: Hola'),
   };
 }
