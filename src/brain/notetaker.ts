@@ -93,7 +93,8 @@ export interface NotesContext {
   mode: MeetingMode;
   profile?: Profile | null;
   goal?: string;
-  /** The copy the meeting keeps of the context of its mode ('' if none). */
+  /** The copy the meeting keeps of the context of its mode ('' if none). Pista does not pass it (entry 130): measured,
+   *  it put things of the context that nobody said in the notes. It stays for test/sim/notas.sim.ts. */
   modeContext?: string;
 }
 

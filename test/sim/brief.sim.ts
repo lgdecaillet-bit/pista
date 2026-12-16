@@ -6,12 +6,15 @@
 //   scripts\con-claves.ps1 npx vitest run --config vitest.sim.config.ts test/sim/brief.sim.ts
 // MEDIR_RESULTADO is a test/fixtures/resultado.json from «npm run test:audio» (its lines are the meeting, its goal the
 // goal); MEDIR_PERFIL is a profile JSON with filler data. MEDIR_VUELTAS (default 3) is how many briefs are asked;
-// MEDIR_SALIDA, if set, is where the report is written.
+// MEDIR_SALIDA, if set, is where the report is written. MEDIR_MODO (Phase 10c, default consultoria) is the meeting's
+// mode, and MEDIR_CONTEXTO, if set, a text file with the copy of its context; MEDIR_FUERA lists, separated by «|»,
+// words of that context that nobody said in the meeting: the report tells if any reached the brief.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { anthropicBrain } from '../../src/brain/anthropic';
 import { BriefMaker, type BriefInput, type BriefResult } from '../../src/brain/brief';
 import { plainText } from '../../src/shared/brief';
+import { cleanModeContext, isMode } from '../../src/shared/modes';
 import { cleanProfile } from '../../src/shared/profile';
 
 test('el brief no toma la empresa ni el cargo del perfil', async () => {
@@ -33,7 +36,10 @@ test('el brief no toma la empresa ni el cargo del perfil', async () => {
     ai: '',
     goal: run.objetivo ?? '',
     profile,
+    mode: isMode(process.env.MEDIR_MODO) ? process.env.MEDIR_MODO : 'consultoria',
+    modeContext: process.env.MEDIR_CONTEXTO ? cleanModeContext(readFileSync(process.env.MEDIR_CONTEXTO, 'utf8')) : '',
   };
+  const outside = (process.env.MEDIR_FUERA ?? '').split('|').map((w) => w.trim()).filter(Boolean);
   const has = (text: string, what: string) => !!what.trim() && ` ${plainText(text)} `.includes(` ${plainText(what)} `);
   const out: Record<string, unknown>[] = [];
   for (let r = 0; r < rounds; r++) {
@@ -51,11 +57,13 @@ test('el brief no toma la empresa ni el cargo del perfil', async () => {
       empresaEnElBrief: has(all, profile.company),
       cargoEnElBrief: has(all, profile.role),
       nombreEnElBrief: has(all, profile.name),
+      delContextoEnElBrief: outside.filter((w) => has(`${b.title}\n${all}`, w)),
+      resto: { puntos: b.points, decisiones: b.decisions, compromisos: b.commitments, preguntas: b.open },
       costoUsd: +result.costUsd.toFixed(5),
       ms: result.ms,
     });
   }
-  const report = { vueltas: rounds, perfil: { empresa: profile.company, rol: profile.role, nombre: profile.name }, briefs: out };
+  const report = { vueltas: rounds, modo: input.mode, contextoCaracteres: input.modeContext?.length ?? 0, perfil: { empresa: profile.company, rol: profile.role, nombre: profile.name }, briefs: out };
   console.log(JSON.stringify(report, null, 2));
   if (process.env.MEDIR_SALIDA) writeFileSync(process.env.MEDIR_SALIDA, JSON.stringify(report, null, 2));
 });

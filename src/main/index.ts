@@ -502,8 +502,9 @@ function startMeeting(goalAsked = '', modeAsked: unknown = DEFAULT_MODE) {
   if (state.meeting) return;
   const goal = cleanGoal(goalAsked);
   const mode: MeetingMode = isMode(modeAsked) ? modeAsked : DEFAULT_MODE;
-  // The meeting keeps a copy of the context of its mode as it is now (entry 129): Sugerir and the note-taker read the
-  // copy, so it does not change if the module Modos does, and the prompt's cache stays put.
+  // The meeting keeps a copy of the context of its mode as it is now (entry 129): Sugerir reads the copy, so it does
+  // not change if the module Modos does, and the prompt's cache stays put. Only Sugerir: measured, the note-taker and
+  // the brief wrote down things of the context that nobody said (entry 130).
   const modeContext = modesFile.get()[mode];
   // The draft of «Mis notas» is saved as it is now, before it moves into the meeting.
   saveMyNotes();
@@ -527,7 +528,7 @@ function startMeeting(goalAsked = '', modeAsked: unknown = DEFAULT_MODE) {
   clearMeetingView();
   aiNotes = '';
   toOverlay({ type: 'ai-notes', text: '', fresh: false });
-  notetaker.start(meeting.id, emptyNotes(), { mode, profile: profileFile.get(), goal, modeContext });
+  notetaker.start(meeting.id, emptyNotes(), { mode, profile: profileFile.get(), goal });
   // The phrases count their seconds from here, like the clock of the bar.
   command('restart');
   log(

@@ -207,7 +207,7 @@ describe('el contexto del modo en los pedidos', () => {
 });
 
 describe('la reunión guarda su modo y una copia del contexto', () => {
-  it('la copia manda sobre modos.json: el brief usa la de la reunión, y una reunión vieja no tiene', () => {
+  it('la reunión guarda su copia, pero el brief no la lleva (entrada 130); una reunión vieja no tiene copia', () => {
     const store = new Store(':memory:');
     const modes = new ModesFile(null, { consultoria: 'El contexto de entonces' });
     const m = store.startMeeting({ startedAt: 1000, mode: 'consultoria' });
@@ -215,15 +215,17 @@ describe('la reunión guarda su modo y una copia del contexto', () => {
     store.addLine(m.id, { speaker: 'ellos', start: 1, end: 2, text: 'Hola' });
     store.endMeeting(m.id, 5000);
     modes.set('consultoria', 'Otro contexto, escrito después');
+    expect(store.note(m.id, 'contexto')).toBe('El contexto de entonces');
     const r = briefInput(store, m.id, null);
-    expect(r.ok && r.input.modeContext).toBe('El contexto de entonces');
+    expect(r.ok && r.input.modeContext).toBeUndefined();
     expect(r.ok && r.input.mode).toBe('consultoria');
     // A meeting of v0.5.0: no copy, so no context, whatever modos.json says.
     const old = store.startMeeting({ startedAt: 2000 });
     store.addLine(old.id, { speaker: 'ellos', start: 1, end: 2, text: 'Hola' });
     store.endMeeting(old.id, 6000);
+    expect(store.note(old.id, 'contexto')).toBeNull();
     const o = briefInput(store, old.id, null);
-    expect(o.ok && o.input.modeContext).toBe('');
+    expect(o.ok && o.input.modeContext).toBeUndefined();
     store.close();
   });
 

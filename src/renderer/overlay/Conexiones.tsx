@@ -142,7 +142,7 @@ export function Conexiones({ state, editFirst }: { state: OverlayState; editFirs
           <State ok={!state.annotator} text={state.annotator ? 'Prendido' : 'Apagado'} />
         </div>
         <div className="kbd-row">
-          Tu perfil, el objetivo y el contexto del modo van solo con esos pedidos y el anotador
+          Tu perfil y el objetivo van solo con esos pedidos y el anotador; el contexto del modo, solo con Sugerir
           <State ok text="Siempre" />
         </div>
         <div className="kbd-row">

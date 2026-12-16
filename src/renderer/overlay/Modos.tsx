@@ -99,8 +99,8 @@ export function Modos() {
       <div className="priv">
         <InfoIcon />
         <span>
-          Tu contexto va a Claude <b>solo dentro de lo que ya pides</b> en las reuniones de este modo: cada Sugerir, el anotador (si está
-          prendido) y Generar brief. Se guarda en este computador.
+          Tu contexto va a Claude <b>solo dentro de cada Sugerir</b> en las reuniones de este modo. No va al anotador ni al brief.
+          Se guarda en este computador.
         </span>
       </div>
       {msg && <p className="notice warn">{msg}</p>}

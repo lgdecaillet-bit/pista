@@ -124,9 +124,9 @@ el texto, directo a Claude.
     color se lee mal sobre blanco, Pista usa uno más oscuro del mismo tono.
   - **Modos**: **General** y **Consultoría**. Al abrir uno ves qué hace, las secciones de sus notas y **tu contexto**:
     lo que Pista debe saber para ayudarte en ese tipo de reunión (por ejemplo, «Asesoro pymes de logística; me interesa
-    detectar cuellos de botella en bodega»), hasta 2.000 caracteres. Va a Claude solo dentro de Sugerir, el anotador y
-    el brief de las reuniones de ese modo, y cuenta desde la próxima reunión. **Borrar contexto** deja el modo como
-    viene.
+    detectar cuellos de botella en bodega»), hasta 2.000 caracteres. Va a Claude solo dentro de cada Sugerir de las
+    reuniones de ese modo (no al anotador ni al brief), y cuenta desde la próxima reunión. **Borrar contexto** deja el
+    modo como viene.
   - **Conexiones**: tus claves de Groq y de Claude, los atajos y la privacidad.
 
   <kbd>Esc</kbd> o **Cerrar** los cierra. Como la ventanita, no salen cuando compartes pantalla. Al terminar una reunión,

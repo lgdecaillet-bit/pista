@@ -5,12 +5,14 @@
 //   scripts\con-claves.ps1 npx vitest run --config vitest.sim.config.ts test/sim/perfil.sim.ts
 // MEDIR_RESULTADO is a test/fixtures/resultado.json from «npm run test:audio» (its lines are the conversation);
 // MEDIR_PERFIL is a profile JSON with filler data. MEDIR_VUELTAS (default 3) is how many times each case is asked;
-// MEDIR_SALIDA, if set, is where the report is written.
+// MEDIR_SALIDA, if set, is where the report is written. MEDIR_CONTEXTO (Phase 10c), if set, is a text file with the
+// context of a mode: a third case asks with the profile, the goal and that context, in MEDIR_MODO (default general).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { anthropicBrain } from '../../src/brain/anthropic';
 import { Asker } from '../../src/brain/ask';
 import type { MeetingContext, Turn } from '../../src/brain/prompt';
+import { cleanModeContext, isMode } from '../../src/shared/modes';
 import { cleanProfile, profileChars } from '../../src/shared/profile';
 
 interface Line {
@@ -35,6 +37,10 @@ test('el perfil y el objetivo en cada Sugerir', async () => {
     { name: 'sin perfil', ctx: {} },
     { name: 'con perfil y objetivo', ctx: { profile, goal: 'Saber su presupuesto real y dejar agendada la propuesta' } },
   ];
+  const modeContext = process.env.MEDIR_CONTEXTO ? cleanModeContext(readFileSync(process.env.MEDIR_CONTEXTO, 'utf8')) : '';
+  const mode = isMode(process.env.MEDIR_MODO) ? process.env.MEDIR_MODO : 'general';
+  if (modeContext)
+    cases.push({ name: `con perfil, objetivo y contexto del modo ${mode}`, ctx: { ...cases[1].ctx, mode, modeContext } });
   const at = [12, 30, 48];
   type Out = { ms: number[]; input: number[]; cached: number[]; write: number[]; output: number[]; usd: number[]; texts: string[] };
   const out: Record<string, Out> = {};
@@ -72,7 +78,7 @@ test('el perfil y el objetivo en cada Sugerir', async () => {
       },
     ]),
   );
-  const text = JSON.stringify({ perfilCaracteres: profileChars(profile), vueltas: rounds, ...report }, null, 2);
+  const text = JSON.stringify({ perfilCaracteres: profileChars(profile), contextoCaracteres: modeContext.length, vueltas: rounds, ...report }, null, 2);
   if (process.env.MEDIR_SALIDA) writeFileSync(process.env.MEDIR_SALIDA, text);
   console.log(text);
 });

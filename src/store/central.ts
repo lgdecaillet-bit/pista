@@ -99,12 +99,11 @@ export function briefInput(store: Store, id: number, liveId: number | null): { o
   if (!lines.length && !mine.trim() && !ai.trim())
     return { ok: false, message: 'Esta reunión no tiene transcripción ni notas: no hay con qué armar un brief.' };
   const goal = store.note(id, 'objetivo') ?? '';
-  // The copy of the context the meeting started with (entry 129); never modos.json, so an old meeting (with no copy)
-  // keeps its brief as it was.
-  const modeContext = store.note(id, 'contexto') ?? '';
+  // The context of the mode does not go (entry 130): measured, the brief turned what «Yo» wrote there into open
+  // questions nobody asked, and the brief is what goes to the client in the PDF. The meeting keeps its copy all the same.
   return {
     ok: true,
-    input: { title: m.title, startedAt: m.startedAt, endedAt: m.endedAt, guests: m.guests, lines, mine, ai, goal, mode: m.mode, modeContext },
+    input: { title: m.title, startedAt: m.startedAt, endedAt: m.endedAt, guests: m.guests, lines, mine, ai, goal, mode: m.mode },
   };
 }
 

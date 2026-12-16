@@ -49,8 +49,8 @@ export interface BriefInput {
   profile?: Profile | null;
   /** The meeting's mode (Phase 10c): the brief is the same in both, and it never shows it. */
   mode?: MeetingMode;
-  /** The copy the meeting kept of the context of its mode (entry 129); '' or absent if none. Never the one of
-   *  modos.json: an old meeting has none, so its brief does not change. */
+  /** The copy the meeting kept of the context of its mode (entry 129). Pista does not pass it (entry 130): measured,
+   *  the brief turned it into open questions nobody asked. It stays for test/sim/brief.sim.ts. */
   modeContext?: string;
 }
 

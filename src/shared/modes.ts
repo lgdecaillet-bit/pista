@@ -2,8 +2,9 @@
 // user writes for that kind of meeting, so Pista helps in a more personal way. The mode is chosen on the card of ▶,
 // which always comes with General; Pista does not remember the last one.
 //
-// Sugerir and the brief are the same in both modes (plus the context, if written); the note-taker changes: Consultoría
-// keeps its six sections (entry 58) and General has four (shared/notes.ts).
+// Sugerir and the brief are the same in both modes; the note-taker changes: Consultoría keeps its six sections
+// (entry 58) and General has four (shared/notes.ts). The context goes only with Sugerir: measured, the note-taker and
+// the brief wrote down things of the context that nobody said (entry 130).
 //
 // No Electron here: main keeps the contexts in modos.json (store/local.ts) and the renderer shows them.
 
