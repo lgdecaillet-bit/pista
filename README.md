@@ -176,7 +176,7 @@ npm start
   pantalla vean la ventanita.
 
 **Publicar una versión:** sube la versión en `package.json`, crea la etiqueta y súbela
-(`git tag v0.5.0 && git push origin v0.5.0`). GitHub Actions arma el zip y lo publica en Releases; el botón de
+(`git tag v0.6.0 && git push origin v0.6.0`). GitHub Actions arma el zip y lo publica en Releases; el botón de
 descarga apunta siempre a la última.
 
 ## Privacidad
